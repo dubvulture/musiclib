@@ -3,6 +3,44 @@
 {% block title %}Library{% endblock %}
 
 {% block content %}
-<h1>Library</h1>
-<p>The library browser is not built yet.</p>
+{# A plain GET form, so search also works without JavaScript. With htmx, typing
+   re-requests this page and swaps in only its #results section. #}
+<form method="get" action="/" role="search">
+  <input type="search" name="q" value="{{ q }}" aria-label="Search"
+         placeholder="Search artists, albums, tracks"
+         hx-get="/" hx-trigger="input changed delay:300ms, search"
+         hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true">
+</form>
+
+<section id="results">
+{% if q.is_empty() %}
+  {% if sections.is_empty() %}
+  <p>The index is empty.</p>
+  {% endif %}
+  {# One card per artist. The name's link stretches over the whole card (see
+     .artist-link in app.css); the album covers stay clickable on top of it. #}
+  {% for section in sections %}
+  <article class="artist">
+    <header>
+      <h2>
+        {% if let Some(name) = section.name %}
+        <a class="artist-link" href="/artist?name={{ name|urlencode }}">{{ name }}</a>
+        {% else %}
+        <a class="artist-link" href="/artist">Unknown artist</a>
+        {% endif %}
+      </h2>
+    </header>
+    {% let albums = section.albums %}
+    {% include "album_grid.html" %}
+  </article>
+  {% endfor %}
+{% else %}
+  <h1>Results for “{{ q }}”</h1>
+  {% if albums.is_empty() %}
+  <p>No albums match.</p>
+  {% else %}
+  {% include "album_grid.html" %}
+  {% endif %}
+{% endif %}
+</section>
 {% endblock %}

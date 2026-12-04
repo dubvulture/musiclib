@@ -1,6 +1,7 @@
 //! musiclib: a web UI over a FLAC reference library.
 
 mod auth;
+mod browse;
 mod db;
 
 use std::path::PathBuf;
@@ -66,13 +67,15 @@ impl FromRef<AppState> for Key {
 
 pub fn app(state: AppState) -> Router {
     // Everything except login, logout and static files needs a valid login.
-    let protected =
-        Router::new()
-            .route("/", get(home))
-            .route_layer(middleware::from_fn_with_state(
-                state.clone(),
-                auth::require_login,
-            ));
+    let protected = Router::new()
+        .route("/", get(browse::home))
+        .route("/artist", get(browse::artist))
+        .route("/albums/{id}", get(browse::album))
+        .route("/albums/{id}/cover", get(browse::cover))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_login,
+        ));
 
     Router::new()
         .merge(protected)
@@ -80,14 +83,6 @@ pub fn app(state: AppState) -> Router {
         .route("/logout", post(auth::logout))
         .nest_service("/static", ServeDir::new("static"))
         .with_state(state)
-}
-
-#[derive(Template)]
-#[template(path = "home.html")]
-struct HomePage;
-
-async fn home() -> Response {
-    page(HomePage)
 }
 
 /// Renders a template into an HTML response.
@@ -174,11 +169,16 @@ pub mod test_support {
     pub const SECRET: &str = "0123456789abcdef0123456789abcdef";
     pub const PASSWORD: &str = "hunter2hunter2";
 
-    /// State over an empty in-memory index. No test reads the library yet.
+    /// State over an empty in-memory index and the fixture library.
     pub fn state(password: &str) -> AppState {
         let db = db::init(Connection::open_in_memory().expect("in-memory DB opens"))
             .expect("schema applies to an empty DB");
-        AppState::new(SECRET, password, db, PathBuf::new())
+        AppState::new(SECRET, password, db, fixture_library())
+    }
+
+    /// A tiny library tree with a few `folder.jpg` files, checked into git.
+    fn fixture_library() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata/fixtures/library")
     }
 
     pub async fn send(state: &AppState, request: Request<Body>) -> Response {

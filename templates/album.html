@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+<p>
+  <a href="/">Artists</a> ›
+  {% if let Some(name) = artist_name %}
+  <a href="/artist?name={{ name|urlencode }}">{{ artist }}</a>
+  {% else %}
+  <a href="/artist">{{ artist }}</a>
+  {% endif %}
+</p>
+
+<div class="album-head">
+  {% if has_cover %}
+  <img src="/albums/{{ id }}/cover" alt="Cover of {{ title }}">
+  {% endif %}
+  <hgroup>
+    <h1>{{ title }}</h1>
+    <p>{{ artist }}{% if !year.is_empty() %} · {{ year }}{% endif %}</p>
+  </hgroup>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      {% if multi_disc %}<th>Disc</th>{% endif %}
+      <th>#</th><th>Title</th><th>Artist</th><th>Length</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for track in tracks %}
+    <tr>
+      {% if multi_disc %}<td>{{ track.disc }}</td>{% endif %}
+      <td>{{ track.number }}</td>
+      <td>{{ track.title }}</td>
+      <td>{{ track.artist }}</td>
+      <td>{{ track.duration }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

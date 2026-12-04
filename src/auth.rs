@@ -43,10 +43,12 @@ pub async fn require_login(jar: SignedCookieJar, request: Request, next: Next) -
         .get(COOKIE)
         .and_then(|cookie| cookie.value().parse::<u64>().ok())
         .is_some_and(|expires| expires > now());
-    // TODO: htmx requests should get an `HX-Redirect` instead, so an expired
-    // login does not swap the login page into a fragment (browser step).
     if logged_in {
         next.run(request).await
+    } else if request.headers().contains_key("hx-request") {
+        // fetch() would follow a 303 silently and htmx would swap the login
+        // page into a fragment; HX-Redirect makes it load the page instead.
+        (StatusCode::UNAUTHORIZED, [("hx-redirect", "/login")]).into_response()
     } else {
         Redirect::to("/login").into_response()
     }
@@ -153,6 +155,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn htmx_requests_get_hx_redirect() {
+        let state = test_state();
+        let request = Request::get("/")
+            .header("hx-request", "true")
+            .body(Body::empty())
+            .expect("request is well-formed");
+        let response = send(&state, request).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(response.headers()["hx-redirect"], "/login");
+    }
+
+    #[tokio::test]
     async fn wrong_password_shows_the_form_again() {
         let state = test_state();
         let response = send(&state, post_login("nope")).await;
@@ -243,5 +257,16 @@ mod tests {
         let state = test_state();
         let response = send(&state, get("/static/missing.css", None)).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn browser_pages_need_a_login() {
+        let state = test_state();
+        for uri in ["/artist?name=x", "/albums/1", "/albums/1/cover"] {
+            assert!(
+                redirects_to(&send(&state, get(uri, None)).await, "/login"),
+                "{uri}"
+            );
+        }
     }
 }

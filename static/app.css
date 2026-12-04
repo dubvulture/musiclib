@@ -1,0 +1,93 @@
+/* Additions to Pico's classless build, which has no grid or card layouts. */
+
+/* All text 20% smaller than Pico's default. Pico sizes nearly everything in
+   rem, so scaling the root shrinks text and spacing together, and keeps
+   Pico's own scaling with the window width. */
+:root {
+  --font-scale: 0.8;
+  font-size: calc(var(--pico-font-size) * var(--font-scale));
+}
+
+/* Cover sizes divide by --font-scale so smaller text leaves them unchanged. */
+.albums {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(6.5rem / var(--font-scale)), 1fr));
+  gap: 1rem;
+}
+
+.album {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.875em;
+  color: inherit;
+  text-decoration: none;
+}
+
+.album small {
+  color: var(--pico-muted-color);
+}
+
+.album img,
+.no-cover {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--pico-border-radius);
+  margin-bottom: 0.5rem;
+}
+
+.no-cover {
+  display: grid;
+  place-items: center;
+  background: var(--pico-muted-border-color);
+  color: var(--pico-muted-color);
+}
+
+.album-head {
+  display: flex;
+  gap: 1.5rem;
+  align-items: end;
+  margin-bottom: 2rem;
+}
+
+.album-head img {
+  width: calc(12rem / var(--font-scale));
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--pico-border-radius);
+}
+
+/* Artist cards, on the home page and the artist's own page. On the home
+   page the whole card links to the artist: the name's link stretches an
+   invisible layer over the card, and the album cards sit above that layer
+   so each cover still opens its album. (Links cannot be nested, hence the
+   layer.) */
+.artist {
+  position: relative;
+}
+
+/* h2 on the home page, h1 on the artist's own page. */
+.artist > header :is(h1, h2) {
+  margin-bottom: 0;
+}
+
+.artist-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.artist-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--pico-border-radius);
+}
+
+.artist-link:focus-visible::after {
+  outline: var(--pico-outline-width) solid var(--pico-primary-focus);
+}
+
+.artist .album {
+  position: relative;
+  z-index: 1;
+}
