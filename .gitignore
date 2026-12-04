@@ -1,0 +1,5 @@
+/target/
+/.scratch/
+/.claude/settings.local.json
+# Secrets: ADMIN_PASSWORD, SECRET_KEY.
+/.env

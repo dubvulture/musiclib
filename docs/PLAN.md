@@ -1,0 +1,295 @@
+# musiclib — Plan
+
+**Status:** final (2026-12-04). Not started; execution begins only on an explicit go.
+
+## 1. Goal
+
+A self-hosted web app, run on an amd64 NAS via docker compose, that:
+1. Indexes a **FLAC reference library** and lets one admin clean up its metadata.
+2. Enforces a folder/file layout derived from the tags.
+3. Keeps one or more **transcoded mirrors** (first: AAC via `fdkaac`) in sync with it, at the same relative paths.
+
+Constraints for now:
+- `~/Data/Musica` (AAC) is the only data source, and it is **read-only**.
+- Nothing is written outside the project directory.
+- One artist's files are ignored for now.
+
+## 2. Source data (`~/Data/Musica`)
+
+- **Size:** 86 artists, 241 albums, 2975 `.m4a`, 19 GB.
+- **Layout:** `Artist/YYYY - Album/NN - Title.m4a`. Exceptions:
+  - `Disc N/` and `Disc N - Subtitle/` subfolders;
+  - grouping dirs holding several releases;
+  - dir names drifting from tags;
+  - 19 albums without `folder.jpg` at album level.
+- **Tag problems:**
+  - `albumartist` missing on 29% of tracks, `disc` on 30%.
+  - Track totals are `0`.
+  - About 130 freeform keys with spelling variants across files (`LABEL`/`Label`, two MusicBrainz ID spellings, …).
+  - Ripper junk: AccurateRip, CTDB, `DISCOGS_*`.
+  - Malformed values (`2017\r2017`).
+  - Album fields inconsistent across tracks.
+  - Embedded art in 51 files.
+
+## 3. Stack
+
+| Layer | Choice |
+|---|---|
+| Language | Rust 2024. Cargo workspace: `crates/taglib` + the app crate. |
+| Web | `axum` 0.8 + `tokio`; static files via `tower-http`. Blocking work runs in `spawn_blocking`. |
+| Tags | TagLib 2.3 (C++) via our own `cxx` bridge (3.1). |
+| DB | SQLite via `rusqlite` (bundled), WAL. |
+| Templates | `askama`. |
+| Interactivity | `htmx` 4, vendored. No Node. |
+| Auth | Signed cookie (`axum-extra` `SignedCookieJar`), key derived from `SECRET_KEY` + `ADMIN_PASSWORD`. No session store. |
+| Jobs | In-memory queue, tokio workers limited by `WORKERS` (default = CPU cores − 1). |
+| Transcode | FLAC decoder (`flac -dc` or `ffmpeg`, picked at step 9 by measured memory) piped into `fdkaac`. |
+| UI | English. |
+| Repo | Local git, test data in Git LFS. Ignored: `data/`, `target/`, `.scratch/`, `testdata-albums.txt`. |
+| Dev only | Python + `mutagen` via `uv`, for test data and a temporary index (until step 5). Caches go to `.scratch/`. |
+
+Rejected:
+- Python and Go: measured 52–76 MB and 39 MB RSS, vs 11 MB for Rust.
+- `lofty`: hides freeform tags.
+- The TagLib C API: hides some MP4 atoms.
+
+### 3.1 TagLib wrapper
+
+- **Linking:** C++ shim + `cxx` bridge, linked dynamically to the system TagLib (2.3.2 on the development machine) via `pkg-config`.
+- **FLAC:** all Xiph comment fields (multi-valued); picture blocks (list, extract, remove); STREAMINFO MD5 (`FLAC::Properties::signature()`).
+- **MP4 (step 9, with the mirrors that need it):** item map with exact atom names, freeform included; remove `covr`.
+- **Rules:** each call opens, works and closes; no TagLib object crosses threads. Strings are UTF-8. Errors come back as `Result`.
+- **Key case (accepted):** TagLib upper-cases Vorbis comment keys when it reads a file and keeps fields in a map sorted by key. So `Label` reads as `LABEL`, and the first write stores every key upper-case, in key order; values are never changed. The Vorbis spec makes keys case-insensitive, so nothing is lost but the original case and field order. Case-only variants (`LABEL`/`Label`) merge into one key; spelling variants stay distinct.
+- **Licence:** TagLib is LGPL/MPL, linked dynamically, for private use.
+- **Fidelity gate:**
+  1. Every (file, key, value) that `mutagen` sees in the test data reads back with the same values, in the same order within each key, comparing keys case-insensitively.
+  2. Changing one field and saving leaves everything else untouched, pictures included.
+  3. The audio MD5 is unchanged.
+
+## 4. Design
+
+1. **Truth lives in files.**
+   - **FLAC tags:** the metadata. Per-album flags also live in tags, e.g. `RELEASETYPE=single`.
+   - **Each mirror:** its manifest (4.4) and a per-file sync tag (4.6).
+   - **SQLite:** only a rebuildable index plus the undo journal (schema: 4.10). Losing `./data` loses only undo.
+2. **Undo journal.** Every tag write and file move records its old values/paths, so every batch can be undone.
+3. **Canonical fields.**
+   - title, artist, album, albumartist, date, originaldate, tracknumber/total, discnumber/total, discsubtitle, genre, composer, label, catalognumber, barcode, isrc, MusicBrainz IDs, lyrics, comment, compilation, releasetype, sort fields.
+   - Each maps to a Vorbis key and an MP4 atom.
+   - Unknown keys are kept and shown as "extra".
+4. **Targets.**
+   - A target is a name + a mirror root + an encoder profile, stored in `<mirror root>/.musiclib.toml`:
+
+     ```toml
+     version = 1
+     name = "AAC for phone"
+     [profile]
+     encoder = "fdkaac"
+     args = ["-m", "5"]
+     extension = "m4a"
+
+     [history."<older profile hash>"]   # older settings still used by some files
+     encoder = "fdkaac"
+     args = ["-m", "4"]
+     extension = "m4a"
+     ```
+
+   - The settings UI writes the manifest atomically (temp file + rename). The app finds targets by scanning `/mirrors/*/.musiclib.toml`.
+   - Targets sync independently. A profile change re-encodes that target.
+   - **History:** every profile hash in a sync tag (4.6) resolves to readable settings, either `[profile]` or a `[history]` entry. This shows how each file was made, even mid-re-encode. An entry is pruned once no file uses it.
+   - **Unmanaged mirrors:** a `/mirrors` folder without a manifest is listed as "unmanaged". Re-adopting it means entering its settings again. Files whose sync tags match are kept, not re-encoded.
+5. **Encoder profiles.**
+   - A profile = encoder + args + extension + container tag writer.
+   - First profile, `fdkaac` VBR 5, with one of these decoders (picked at step 9):
+
+     ```
+     flac -dc in.flac | fdkaac -m 5 --ignorelength -o out.m4a -
+     ffmpeg -i in.flac -f wav - | fdkaac -m 5 --ignorelength -o out.m4a -
+     ```
+
+   - Later profiles (Opus, MP3) add one profile + one tag writer each.
+6. **Sync state.**
+   - Each output carries `MUSICLIB_SYNC = v1;audio=<FLAC MD5>;tags=<canonical tag hash>;profile=<profile hash>`.
+
+   | Changed | Action |
+   |---|---|
+   | FLAC audio | re-encode |
+   | Profile | re-encode (whole target) |
+   | Tags only | retag the output in place |
+   | FLAC path | move the output |
+   | Output without FLAC | orphan; delete only after confirmation |
+
+   - A sync run is idempotent. After a restart, rerunning it resumes where it stopped.
+7. **Covers: `folder.jpg` only.**
+   - At the album root and in each disc folder, in the library and in every mirror.
+   - Never embedded in outputs.
+   - Problems view fixes:
+     - A disc folder without `folder.jpg`: copy it from the album root.
+     - Embedded FLAC art (PICTURE blocks, or base64 `METADATA_BLOCK_PICTURE`/`COVERART` comments): extract it to `folder.jpg` if missing, then strip it.
+8. **Path layout** (FLAC library; mirrors follow):
+
+   ```
+   {albumartist}/{year} - {album}/[Disc {discnumber}[ - {discsubtitle}]/]{tracknumber:02} - {title}.flac
+   ```
+
+   - `{year}` = the year of `originaldate`, else of `date`.
+   - The disc level appears only when `disctotal > 1`; the subtitle is added when `DISCSUBTITLE` is set.
+   - Singles (`RELEASETYPE=single`) keep their path; only their tags are fixed. EPs follow the layout.
+   - Illegal characters: `:` → `;`, `/` → `-`, drop `\ ? * " < > |`, trim a trailing dot or space.
+   - Safety:
+     - Preview → confirm → run, with undo.
+     - Albums with missing or inconsistent required fields are blocked until fixed.
+     - Collisions are checked before any move.
+     - Non-audio files move with the album; empty dirs are removed.
+9. **Auth.**
+   - `ADMIN_PASSWORD` and `SECRET_KEY` come from `.env`.
+   - Every route except `/login` requires the signed cookie.
+   - The cookie is signed with a key derived from `SECRET_KEY` + `ADMIN_PASSWORD`, so changing the password logs out every device. The signed value carries its own expiry. Flags: `HttpOnly`, `SameSite=Strict`.
+   - No server-side revocation: logout clears only the current browser's cookie.
+   - No HTTPS in the app: LAN only, or behind the NAS reverse proxy.
+10. **Database schema** (`/data/index.db`).
+
+    ```sql
+    -- Index: rebuildable by a rescan
+    CREATE TABLE files (                  -- FLAC files only
+      id          INTEGER PRIMARY KEY,
+      path        TEXT NOT NULL UNIQUE,   -- relative to /library
+      size        INTEGER NOT NULL,       -- size + mtime: re-read tags only if changed
+      mtime       INTEGER NOT NULL,       -- nanoseconds since the Unix epoch
+      audio_md5   BLOB,                   -- STREAMINFO MD5, feeds MUSICLIB_SYNC
+      sample_rate INTEGER, bits INTEGER, channels INTEGER, duration_ms INTEGER,
+      pictures    INTEGER NOT NULL,       -- embedded PICTURE block count
+      album_id    INTEGER REFERENCES albums(id)
+    );
+    CREATE TABLE tags (                   -- Vorbis comments: one row per value, key upper-cased by TagLib
+      file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+      key     TEXT NOT NULL,
+      pos     INTEGER NOT NULL,           -- position in TagLib's field list (keeps multi-value order)
+      value   TEXT NOT NULL,
+      PRIMARY KEY (file_id, key, pos)
+    );
+    CREATE TABLE albums (                 -- grouped by tags, recomputed on scan
+      id INTEGER PRIMARY KEY,
+      albumartist TEXT, album TEXT, year TEXT
+    );
+    CREATE TABLE dirs (                   -- for "missing folder.jpg"
+      path TEXT PRIMARY KEY,
+      has_folder_jpg INTEGER NOT NULL
+    );
+
+    -- Undo journal: exists nowhere else
+    CREATE TABLE batches (
+      id         INTEGER PRIMARY KEY,
+      created_at INTEGER NOT NULL,
+      summary    TEXT NOT NULL,           -- "Edit tags: 12 files", "Rename album X"
+      undone_at  INTEGER
+    );
+    CREATE TABLE changes (
+      batch_id INTEGER NOT NULL REFERENCES batches(id),
+      seq      INTEGER NOT NULL,          -- undo replays in reverse order
+      kind     TEXT NOT NULL,             -- 'tag' | 'move'
+      path     TEXT NOT NULL,
+      key      TEXT,                      -- tag: key; old/new = JSON value arrays
+      old      TEXT,                      -- move: old/new = paths
+      new      TEXT,
+      PRIMARY KEY (batch_id, seq)
+    );
+    ```
+
+    - **Tags as rows:** unknown keys, multi-values and key spelling variants (`MUSICBRAINZ ALBUM ID`/`MUSICBRAINZ_ALBUMID`) stay as TagLib reads them, keys upper-cased (3.1). About 42k rows for the whole library, so search is a plain `LIKE`.
+    - **Pictures are not tags:** FLAC PICTURE blocks are binary and separate from the Vorbis comment. The index keeps only their count.
+    - **Safe undo:** before reverting a change, undo checks that the file still holds `new`. If it doesn't, undo reports a conflict instead of overwriting.
+    - **Schema changes:** index tables are dropped and rebuilt by a rescan. Journal tables are migrated. The version lives in `PRAGMA user_version`.
+    - **No mirror tables:** a sync plan reads each output's `MUSICLIB_SYNC` tag. If that is too slow on the NAS, add an `outputs` cache table.
+    - **Album grouping:** `albumartist` (else `artist`) + `album`. Tracks without `albumartist` (29%) still show in the problems view.
+
+## 5. Work order
+
+Each step ends with its tests passing.
+
+1. **Scaffold.**
+   - `git init`, Cargo workspace, `.gitignore`, vendored `htmx`.
+   - `schema.sql` (4.10), shared by the app and `make_index.py`.
+   - Generate the test data and the temporary index (section 6).
+2. **Login + page layout:** signed-cookie login (4.9), base template, htmx wiring.
+3. **Browser:** artists → albums → tracks, `folder.jpg` art, search/filter. Runs on the temporary index from `make_index.py`.
+4. **TagLib wrapper, FLAC part + field mapping** (Vorbis ⇄ canonical). The fidelity gate must pass. **Review stop.**
+5. **Scanner:** replaces `make_index.py`, which is then deleted. Incremental by size/mtime. Albums are grouped by tags (4.10), not by directory.
+6. **Problems view.** It lists:
+   - missing albumartist, disc or track totals;
+   - album fields that differ across tracks;
+   - malformed dates;
+   - key spelling variants;
+   - missing `folder.jpg`;
+   - embedded art;
+   - path ≠ layout.
+7. **Tag editor**, Mp3tag-style: multi-select, mixed values shown as `<multiple>`. Diff preview → write → undo.
+8. **Path enforcement:** rename plan → preview → run → undo. **Review stop.**
+9. **Targets:**
+   - TagLib wrapper, MP4 part, and the canonical ⇄ MP4 atom mapping, tested on the transcoder's own `.m4a` output.
+   - Manifest (with `[history]`) + discovery + unmanaged listing + settings UI.
+   - Measure `flac -dc` vs `ffmpeg` memory; keep the lighter decoder.
+   - fdkaac profile and `MUSICLIB_SYNC`.
+   - Sync plan ("X encode, Y retag, Z move, W orphans") → confirm → run, with htmx-polled progress.
+10. **Docker image + compose**, smoke-tested against `./testdata`. README. **Review stop.**
+
+**Later:**
+- Bulk cleanup rules (normalize key spelling variants, strip junk, fix totals).
+- Opus/MP3 profiles.
+- Hi-res sources: `fdkaac` cannot take more than 96 kHz, so these need resampling first.
+- MusicBrainz lookup.
+- Alpine.js or a grid editor.
+
+**Out of scope:**
+- Playback.
+- Multiple users.
+- Filesystem watching and automatic scans, startup included. Only the Rescan button scans; an empty index shows a Rescan prompt.
+
+## 6. Test data
+
+`testdata/make_testdata.py` (dev only) builds `./testdata/flac/` from albums of an AAC library, reading the sources only. For each track:
+1. A 5 s clip of silence, with the length, rate and channels of the source's first 5 s. One sample differs per clip, so every audio MD5 differs.
+2. `mutagen` copies every MP4 tag to Vorbis comments, freeform keys as-is. A track or disc total of `0` is omitted, as a FLAC rip would. `covr` becomes a FLAC PICTURE block. An unmapped atom stops the script.
+3. Names and other text become made-up words, word by word, keeping case, digits and punctuation, in tags and paths alike. Identifiers keep their shape with random characters. Lyrics and Discogs data become placeholders. Pictures and `folder.jpg` become plain-colour images.
+4. A JSON manifest of every (file, key, value) is written. It is the fidelity-gate oracle.
+
+So the test data holds no music and no real names, and is committed, through Git LFS. The album list and the seed of the made-up words stay in `testdata-albums.txt`, which is never committed: it names the real albums.
+
+`testdata/make_index.py` (dev only, until the scanner lands at step 5) reads `./testdata/flac` with `mutagen` and fills a temporary `./data/index.db` from `schema.sql`, including album grouping (4.10). It lets the browser (step 3) run before the TagLib wrapper exists.
+
+Albums, each modelled on a real one for the case it covers:
+- multi-disc;
+- disc subtitles;
+- a grouping dir holding several releases;
+- Various Artists;
+- dir artist ≠ album artist;
+- malformed date;
+- `DISCOGS_*` junk;
+- embedded art, no `folder.jpg`, MusicBrainz IDs;
+- unicode, inconsistent genre;
+- a clean baseline.
+
+## 7. Deployment
+
+Multi-stage Dockerfile, `linux/amd64`:
+- **Builder:** `rust` + a C++ compiler, `pkg-config` and TagLib's development files.
+- **Runtime:** a slim base image + TagLib, `fdkaac`, and the decoder picked at step 9 (`flac` or `ffmpeg`).
+- **Entrypoint:** a shell script that starts as root and drops to `PUID`/`PGID` (default 1000) via `setpriv`, then execs the app.
+
+```yaml
+services:
+  musiclib:
+    build: .
+    platform: linux/amd64
+    ports: ["8080:8080"]
+    env_file: .env                         # ADMIN_PASSWORD, SECRET_KEY
+    environment:
+      PUID: 1000                           # owner of the music folders
+      PGID: 1000
+      WORKERS: 3
+    volumes:
+      - /volume1/music/flac:/library       # FLAC reference, read-write
+      - /volume1/music/mirrors:/mirrors    # one folder per target, each with .musiclib.toml
+      - ./data:/data                       # index.db: index + undo journal
+    restart: unless-stopped
+```
