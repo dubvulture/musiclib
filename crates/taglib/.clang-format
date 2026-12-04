@@ -1,0 +1,23 @@
+BasedOnStyle: Mozilla
+IndentWidth: 4
+# Mozilla's continuation indent is 2; match IndentWidth.
+ContinuationIndentWidth: 4
+# Keeps class access labels (public:) flush with the class, as LLVM does at 2.
+AccessModifierOffset: -4
+CompactNamespaces: true
+ColumnLimit: 100
+DerivePointerAlignment: false
+PointerAlignment: Left
+ReferenceAlignment: Pointer
+QualifierAlignment: Right
+BreakAfterReturnType: Automatic
+Cpp11BracedListStyle: true
+AlignAfterOpenBracket: BlockIndent
+BinPackLongBracedList: false
+InsertNewlineAtEOF: true
+AllowShortFunctionsOnASingleLine: Empty
+BreakBeforeBinaryOperators: NonAssignment
+AlignOperands: AlignAfterOperator
+BreakBinaryOperations: RespectPrecedence
+AllowAllArgumentsOnNextLine: false
+SeparateDefinitionBlocks: Always

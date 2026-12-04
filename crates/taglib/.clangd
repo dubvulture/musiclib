@@ -1,0 +1,10 @@
+# Lets clangd understand the shim, which cargo compiles with flags clangd
+# cannot see. With no compile_commands.json, clangd compiles each file from its
+# own folder, so these relative paths assume files directly in src/.
+#   target/cxxbridge: rust/cxx.h and taglib/src/lib.rs.h, linked there by
+#                     cxx-build on every `cargo build` (rebuild after changing
+#                     the bridge, or clangd sees stale structs).
+#   crates:           resolves "taglib/src/shim.h", as cxx-build's include
+#                     path does.
+CompileFlags:
+  Add: [-xc++, -std=c++17, -I/usr/include/taglib, -I../../../target/cxxbridge, -I../..]
