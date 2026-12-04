@@ -1,6 +1,9 @@
 //! musiclib: a web UI over a FLAC reference library.
 
 mod auth;
+mod db;
+
+use std::path::PathBuf;
 
 use anyhow::{Context, bail};
 use askama::Template;
@@ -25,10 +28,13 @@ pub struct AppState {
     admin_password: String,
     /// Signs the login cookie.
     cookie_key: Key,
+    db: db::Db,
+    /// Root of the FLAC library; index paths are relative to it.
+    library_dir: PathBuf,
 }
 
 impl AppState {
-    pub fn new(secret_key: &str, admin_password: &str) -> Self {
+    pub fn new(secret_key: &str, admin_password: &str, db: db::Db, library_dir: PathBuf) -> Self {
         // The key covers the password too, so changing ADMIN_PASSWORD
         // invalidates every login cookie already issued: "log out everywhere"
         // without a session store. The NUL separator keeps ("ab", "c") and
@@ -41,6 +47,8 @@ impl AppState {
         Self {
             admin_password: admin_password.to_owned(),
             cookie_key: Key::from(&digest),
+            db,
+            library_dir,
         }
     }
 }
@@ -86,7 +94,23 @@ async fn home() -> Response {
 fn page(template: impl Template) -> Response {
     match template.render() {
         Ok(html) => Html(html).into_response(),
-        Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
+        Err(err) => AppError::from(err).into_response(),
+    }
+}
+
+/// Any handler failure: logged with its full context, answered with a 500.
+pub struct AppError(anyhow::Error);
+
+impl<E: Into<anyhow::Error>> From<E> for AppError {
+    fn from(err: E) -> Self {
+        Self(err.into())
+    }
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        eprintln!("error: {:#}", self.0);
+        (StatusCode::INTERNAL_SERVER_ERROR, "Internal error").into_response()
     }
 }
 
@@ -106,14 +130,86 @@ async fn main() -> anyhow::Result<()> {
         bail!("SECRET_KEY must be at least 32 characters, e.g. from `openssl rand -hex 32`");
     }
 
+    // The defaults are the container's volume mounts.
+    let env_path = |name, default: &str| {
+        PathBuf::from(std::env::var(name).unwrap_or_else(|_| default.to_owned()))
+    };
+    let library_dir = env_path("LIBRARY_DIR", "/library");
+    let data_dir = env_path("DATA_DIR", "/data");
+    if !library_dir.is_dir() {
+        bail!("LIBRARY_DIR {} is not a directory", library_dir.display());
+    }
+    let db = db::open(&data_dir.join("index.db"))?;
+
     let listener = tokio::net::TcpListener::bind(LISTEN)
         .await
         .with_context(|| format!("bind {LISTEN}"))?;
     println!("listening on http://{LISTEN}");
     // TODO: shut down gracefully on SIGTERM, so `docker stop` does not have to
     // wait for SIGKILL (Docker step).
-    axum::serve(listener, app(AppState::new(&secret_key, &admin_password)))
+    let state = AppState::new(&secret_key, &admin_password, db, library_dir);
+    axum::serve(listener, app(state))
         .await
         .context("serve HTTP")?;
     Ok(())
+}
+
+// ==============================================================================
+// Test helpers shared by the handler tests
+// ==============================================================================
+
+#[cfg(test)]
+pub mod test_support {
+    use std::path::PathBuf;
+
+    use axum::body::Body;
+    use axum::http::Request;
+    use axum::response::{IntoResponse, Response};
+    use axum_extra::extract::cookie::{Cookie, SignedCookieJar};
+    use rusqlite::Connection;
+    use tower::ServiceExt;
+
+    use crate::{AppState, app, auth, db};
+
+    pub const SECRET: &str = "0123456789abcdef0123456789abcdef";
+    pub const PASSWORD: &str = "hunter2hunter2";
+
+    /// State over an empty in-memory index. No test reads the library yet.
+    pub fn state(password: &str) -> AppState {
+        let db = db::init(Connection::open_in_memory().expect("in-memory DB opens"))
+            .expect("schema applies to an empty DB");
+        AppState::new(SECRET, password, db, PathBuf::new())
+    }
+
+    pub async fn send(state: &AppState, request: Request<Body>) -> Response {
+        app(state.clone())
+            .oneshot(request)
+            .await
+            .expect("router is infallible")
+    }
+
+    /// The `name=value` part of a response's `Set-Cookie` header, as a browser
+    /// sends it back.
+    pub fn cookie_pair(response: &Response) -> String {
+        let header = response.headers()[axum::http::header::SET_COOKIE]
+            .to_str()
+            .expect("header is ASCII");
+        header
+            .split(';')
+            .next()
+            .expect("split yields one item")
+            .to_owned()
+    }
+
+    /// A login cookie signed with `state`'s key but carrying any expiry.
+    pub fn forged_cookie(state: &AppState, expires: u64) -> String {
+        let jar = SignedCookieJar::new(state.cookie_key.clone())
+            .add(Cookie::new(auth::COOKIE, expires.to_string()));
+        cookie_pair(&jar.into_response())
+    }
+
+    /// A login cookie valid for a minute.
+    pub fn login_cookie(state: &AppState) -> String {
+        forged_cookie(state, auth::now() + 60)
+    }
 }
