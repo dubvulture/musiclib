@@ -1,5 +1,9 @@
 /target/
+/data/
 /.scratch/
 /.claude/settings.local.json
 # Secrets: ADMIN_PASSWORD, SECRET_KEY.
 /.env
+# Names the real albums behind the test data, with the seed of its made-up
+# words: never committed.
+/testdata-albums.txt
