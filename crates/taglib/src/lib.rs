@@ -1,17 +1,70 @@
 //! Safe Rust bindings for the parts of TagLib this app uses.
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+
+pub use ffi::{Audio, Field, FlacInfo, Picture};
 
 #[cxx::bridge(namespace = "shim")]
 mod ffi {
+    /// One Vorbis comment key, upper-cased by TagLib, with its values in file order.
+    #[derive(Debug)]
+    struct Field {
+        key: String,
+        values: Vec<String>,
+    }
+
+    /// Metadata of one embedded picture; `picture_data` returns its bytes.
+    #[derive(Debug)]
+    struct Picture {
+        /// Picture type, as in ID3v2 APIC: 3 is the front cover, 0 "other".
+        kind: u32,
+        mime: String,
+        description: String,
+        /// Pixel size as the file declares it; 0 if unknown.
+        width: u32,
+        height: u32,
+        /// Image size in bytes.
+        size: usize,
+    }
+
+    /// The audio, from STREAMINFO.
+    #[derive(Debug)]
+    struct Audio {
+        /// MD5 of the decoded audio; all zeros if the encoder did not compute it.
+        md5: [u8; 16],
+        sample_rate: u32,
+        bits: u32,
+        channels: u32,
+        duration_ms: u32,
+    }
+
+    #[derive(Debug)]
+    struct FlacInfo {
+        fields: Vec<Field>,
+        pictures: Vec<Picture>,
+        audio: Audio,
+    }
+
     unsafe extern "C++" {
         include!("taglib/src/shim.h");
 
         fn version() -> String;
+        fn read_flac(path: &[u8]) -> Result<FlacInfo>;
     }
 }
 
 /// Version of the TagLib library linked at run time, e.g. "2.3.2".
 pub fn version() -> String {
     ffi::version()
+}
+
+/// Reads the Vorbis comments, picture metadata and STREAMINFO of a FLAC file.
+///
+/// # Errors
+///
+/// Fails if `path` contains a NUL byte or is not a readable FLAC file.
+pub fn read_flac(path: &Path) -> Result<FlacInfo, cxx::Exception> {
+    ffi::read_flac(path.as_os_str().as_bytes())
 }
 
 #[cfg(test)]

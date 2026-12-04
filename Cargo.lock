@@ -960,6 +960,7 @@ dependencies = [
  "cxx",
  "cxx-build",
  "pkg-config",
+ "serde_json",
 ]
 
 [[package]]
