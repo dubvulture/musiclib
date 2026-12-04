@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Log in{% endblock %}
+
+{# Not logged in yet: no logout button. #}
+{% block nav %}{% endblock %}
+
+{% block content %}
+<article>
+  <h1>Log in</h1>
+  <form method="post" action="/login">
+    <label>
+      Password
+      <input type="password" name="password" autocomplete="current-password" required autofocus
+             {% if wrong_password %}aria-invalid="true" aria-describedby="password-error"{% endif %}>
+      {% if wrong_password %}<small id="password-error">Wrong password.</small>{% endif %}
+    </label>
+    <button type="submit">Log in</button>
+  </form>
+</article>
+{% endblock %}

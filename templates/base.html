@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · musiclib</title>
+  <link rel="stylesheet" href="/static/pico-2.1.1.classless.min.css">
+</head>
+<body>
+  <header>
+    <nav>
+      <ul><li><strong>musiclib</strong></li></ul>
+      {% block nav %}
+      <ul>
+        <li><form method="post" action="/logout"><button type="submit">Log out</button></form></li>
+      </ul>
+      {% endblock %}
+    </nav>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

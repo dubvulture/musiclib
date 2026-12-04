@@ -41,6 +41,7 @@ Constraints for now:
 | DB | SQLite via `rusqlite` (bundled), WAL. |
 | Templates | `askama`. |
 | Interactivity | `htmx` 4, vendored. No Node. |
+| Styling | Pico.css 2 classless build, vendored. |
 | Auth | Signed cookie (`axum-extra` `SignedCookieJar`), key derived from `SECRET_KEY` + `ADMIN_PASSWORD`. No session store. |
 | Jobs | In-memory queue, tokio workers limited by `WORKERS` (default = CPU cores − 1). |
 | Transcode | FLAC decoder (`flac -dc` or `ffmpeg`, picked at step 9 by measured memory) piped into `fdkaac`. |
@@ -144,7 +145,7 @@ Rejected:
 9. **Auth.**
    - `ADMIN_PASSWORD` and `SECRET_KEY` come from `.env`.
    - Every route except `/login` requires the signed cookie.
-   - The cookie is signed with a key derived from `SECRET_KEY` + `ADMIN_PASSWORD`, so changing the password logs out every device. The signed value carries its own expiry. Flags: `HttpOnly`, `SameSite=Strict`.
+   - The cookie is signed with a key derived from `SECRET_KEY` + `ADMIN_PASSWORD`, so changing the password logs out every device. The signed value carries its own expiry: 30 days. Flags: `HttpOnly`, `SameSite=Strict`.
    - No server-side revocation: logout clears only the current browser's cookie.
    - No HTTPS in the app: LAN only, or behind the NAS reverse proxy.
 10. **Database schema** (`/data/index.db`).
