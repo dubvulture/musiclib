@@ -11,8 +11,9 @@
 //! `RELEASE DATE` (a full date where `DATE` is often just the year),
 //! `ORIGINALYEAR` (a field of its own in Picard) and `WRITER`.
 //!
-//! TODO: decide which key wins when a file holds a field under more than one
-//! of its keys, once the scanner needs one value per field.
+//! When a file holds a field under more than one of its keys, the written
+//! key wins, then the aliases in table order: see `CanonicalField::first_value`.
+//!
 //! TODO: add each field's MP4 atom along with the MP4 part of the TagLib wrapper.
 
 /// One canonical field.
@@ -21,11 +22,26 @@ pub struct CanonicalField {
     /// `musicbrainz_releasetrackid`, which Picard calls `musicbrainz_trackid`.
     pub name: &'static str,
     /// Name shown in the UI.
+    // TODO: drop the allow once the tag editor shows labels.
+    #[allow(dead_code)]
     pub label: &'static str,
     /// Key the field is written under.
     pub key: &'static str,
     /// Other keys read as this field. Upper-case, as TagLib returns keys.
     pub aliases: &'static [&'static str],
+}
+
+impl CanonicalField {
+    /// Every key that holds this field: the written key, then the aliases.
+    pub fn keys(&self) -> impl Iterator<Item = &'static str> {
+        std::iter::once(self.key).chain(self.aliases.iter().copied())
+    }
+
+    /// The field's value in one file, given a lookup of the first value under
+    /// each key: the first of its keys that has a value wins.
+    pub fn first_value<'a>(&self, first_of: impl Fn(&str) -> Option<&'a str>) -> Option<&'a str> {
+        self.keys().find_map(first_of)
+    }
 }
 
 const fn field(
@@ -154,14 +170,26 @@ pub const FIELDS: &[CanonicalField] = &[
     ),
 ];
 
+/// The canonical field called `name`.
+///
+/// # Panics
+///
+/// If no field has that name: names are fixed in code, never user input.
+pub fn named(name: &str) -> &'static CanonicalField {
+    FIELDS
+        .iter()
+        .find(|field| field.name == name)
+        .unwrap_or_else(|| panic!("no canonical field is named {name}"))
+}
+
 /// The field a Vorbis comment key holds, or `None` for an extra. Keys compare
 /// case-insensitively, as the Vorbis spec defines them.
+// TODO: drop the allow once the problems view reports key spelling variants.
+#[allow(dead_code)]
 pub fn field_for_key(key: &str) -> Option<&'static CanonicalField> {
-    FIELDS.iter().find(|field| {
-        std::iter::once(&field.key)
-            .chain(field.aliases)
-            .any(|known| known.eq_ignore_ascii_case(key))
-    })
+    FIELDS
+        .iter()
+        .find(|field| field.keys().any(|known| known.eq_ignore_ascii_case(key)))
 }
 
 #[cfg(test)]
@@ -176,7 +204,7 @@ mod tests {
         let mut keys = HashSet::new();
         for field in FIELDS {
             assert!(names.insert(field.name), "{} is listed twice", field.name);
-            for &key in std::iter::once(&field.key).chain(field.aliases) {
+            for key in field.keys() {
                 // The Vorbis spec: ASCII 0x20 to 0x7D, except '='.
                 let valid =
                     !key.is_empty() && key.bytes().all(|b| (0x20..=0x7d).contains(&b) && b != b'=');

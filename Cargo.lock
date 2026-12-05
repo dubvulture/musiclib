@@ -658,6 +658,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "sha2",
+ "taglib",
  "tokio",
  "tower",
  "tower-http",

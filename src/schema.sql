@@ -17,7 +17,7 @@ CREATE TABLE files (                  -- FLAC files only
   mtime       INTEGER NOT NULL,       -- nanoseconds since the Unix epoch
   audio_md5   BLOB,                   -- STREAMINFO MD5 (16 bytes), feeds MUSICLIB_SYNC
   sample_rate INTEGER, bits INTEGER, channels INTEGER, duration_ms INTEGER,
-  pictures    INTEGER NOT NULL,       -- embedded PICTURE block count
+  pictures    INTEGER NOT NULL,       -- embedded pictures, in PICTURE blocks or comments
   album_id    INTEGER REFERENCES albums(id)
 );
 
@@ -39,7 +39,8 @@ CREATE TABLE albums (
   albumartist TEXT, album TEXT, year TEXT
 );
 
--- Every directory under the library root, for "missing folder.jpg".
+-- The folders that should hold a folder.jpg, for "missing folder.jpg": each
+-- folder with FLAC files in it, and the album root above a Disc N folder.
 CREATE TABLE dirs (
   path TEXT PRIMARY KEY,
   has_folder_jpg INTEGER NOT NULL

@@ -89,12 +89,18 @@ fn cover_path(library: &Path, track: &str) -> Option<PathBuf> {
     let dir = track.parent()?;
     let in_disc_folder = dir
         .file_name()
-        .is_some_and(|name| name.to_string_lossy().starts_with("Disc "));
+        .is_some_and(|name| is_disc_folder(&name.to_string_lossy()));
     let mut candidates = vec![dir.join("folder.jpg")];
     if in_disc_folder && let Some(album_root) = dir.parent() {
         candidates.push(album_root.join("folder.jpg"));
     }
     candidates.into_iter().find(|path| path.is_file())
+}
+
+/// Whether a folder named `name` holds one disc of a multi-disc album: `Disc N`
+/// or `Disc N - Subtitle`, as the path layout names them.
+pub fn is_disc_folder(name: &str) -> bool {
+    name.starts_with("Disc ")
 }
 
 fn not_found() -> Response {

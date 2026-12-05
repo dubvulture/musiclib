@@ -3,9 +3,8 @@
 mod auth;
 mod browse;
 mod db;
-// TODO: drop the allow once the scanner reads tags through the mapping.
-#[allow(dead_code)]
 mod fields;
+mod scan;
 
 use std::path::PathBuf;
 
@@ -35,6 +34,8 @@ pub struct AppState {
     db: db::Db,
     /// Root of the FLAC library; index paths are relative to it.
     library_dir: PathBuf,
+    /// The running or last library scan, for the scan page.
+    scan: scan::Progress,
 }
 
 impl AppState {
@@ -53,6 +54,7 @@ impl AppState {
             cookie_key: Key::from(&digest),
             db,
             library_dir,
+            scan: scan::Progress::default(),
         }
     }
 }
@@ -75,6 +77,7 @@ pub fn app(state: AppState) -> Router {
         .route("/artist", get(browse::artist))
         .route("/albums/{id}", get(browse::album))
         .route("/albums/{id}/cover", get(browse::cover))
+        .route("/scan", get(scan::status).post(scan::rescan))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_login,

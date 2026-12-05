@@ -75,6 +75,7 @@ Rejected:
    - **Each mirror:** its manifest (4.4) and a per-file sync tag (4.6).
    - **SQLite:** only a rebuildable index plus the undo journal (schema: 4.10). Losing `./data` loses only undo.
 2. **Undo journal.** Every tag write and file move records its old values/paths, so every batch can be undone.
+   - **Writes name files, not albums.** A tag write or file move sends the paths of the files its page showed, never an album id: album ids are renumbered by every scan. Before writing, the server checks that each file still has the size and mtime the page was built from; if one changed, it reports a conflict and writes nothing.
 3. **Canonical fields.**
    - title, artist, album, albumartist, date, originaldate, tracknumber/total, discnumber/total, discsubtitle, genre, composer, label, catalognumber, barcode, isrc, MusicBrainz IDs, lyrics, comment, compilation, releasetype, sort fields.
    - Each maps to a Vorbis key and an MP4 atom.
@@ -160,7 +161,7 @@ Rejected:
       mtime       INTEGER NOT NULL,       -- nanoseconds since the Unix epoch
       audio_md5   BLOB,                   -- STREAMINFO MD5, feeds MUSICLIB_SYNC
       sample_rate INTEGER, bits INTEGER, channels INTEGER, duration_ms INTEGER,
-      pictures    INTEGER NOT NULL,       -- embedded PICTURE block count
+      pictures    INTEGER NOT NULL,       -- embedded pictures, in PICTURE blocks or comments
       album_id    INTEGER REFERENCES albums(id)
     );
     CREATE TABLE tags (                   -- Vorbis comments: one row per value, key upper-cased by TagLib
@@ -174,7 +175,7 @@ Rejected:
       id INTEGER PRIMARY KEY,
       albumartist TEXT, album TEXT, year TEXT
     );
-    CREATE TABLE dirs (                   -- for "missing folder.jpg"
+    CREATE TABLE dirs (                   -- album and disc folders, for "missing folder.jpg"
       path TEXT PRIMARY KEY,
       has_folder_jpg INTEGER NOT NULL
     );
@@ -199,7 +200,7 @@ Rejected:
     ```
 
     - **Tags as rows:** unknown keys, multi-values and key spelling variants (`MUSICBRAINZ ALBUM ID`/`MUSICBRAINZ_ALBUMID`) stay as TagLib reads them, keys upper-cased (3.1). About 42k rows for the whole library, so search is a plain `LIKE`.
-    - **Pictures are not tags:** FLAC PICTURE blocks are binary and separate from the Vorbis comment. The index keeps only their count.
+    - **Pictures are not tags:** FLAC PICTURE blocks are binary and separate from the Vorbis comment, and TagLib reads comment art as pictures too (3.1). The index keeps only their count.
     - **Safe undo:** before reverting a change, undo checks that the file still holds `new`. If it doesn't, undo reports a conflict instead of overwriting.
     - **Schema changes:** index tables are dropped and rebuilt by a rescan. Journal tables are migrated. The version lives in `PRAGMA user_version`.
     - **No mirror tables:** a sync plan reads each output's `MUSICLIB_SYNC` tag. If that is too slow on the NAS, add an `outputs` cache table.
@@ -225,8 +226,8 @@ Each step ends with its tests passing.
    - missing `folder.jpg`;
    - embedded art;
    - path ≠ layout.
-7. **Tag editor**, Mp3tag-style: multi-select, mixed values shown as `<multiple>`. Diff preview → write → undo.
-8. **Path enforcement:** rename plan → preview → run → undo. **Review stop.**
+7. **Tag editor**, Mp3tag-style: multi-select, mixed values shown as `<multiple>`. Diff preview → write → undo. Writes name files (4.2).
+8. **Path enforcement:** rename plan → preview → run → undo. Runs name files (4.2). **Review stop.**
 9. **Targets:**
    - TagLib wrapper, MP4 part, and the canonical ⇄ MP4 atom mapping, tested on the transcoder's own `.m4a` output.
    - Manifest (with `[history]`) + discovery + unmanaged listing + settings UI.

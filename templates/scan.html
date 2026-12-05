@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}Scan{% endblock %}
+
+{% block content %}
+<h1>Library scan</h1>
+{# While a scan runs, htmx asks for this page every second and swaps in only
+   #scan. A finished scan renders #scan without the trigger, which stops the
+   polling. Without JavaScript, reloading the page shows the progress. #}
+<section id="scan"{% if running() %} hx-get="/scan" hx-trigger="every 1s" hx-select="#scan" hx-swap="outerHTML"{% endif %}>
+  <p>The index holds {{ files }} file{{ files|pluralize }} in {{ albums }} album{{ albums|pluralize }}.</p>
+  {% match state %}
+  {% when ScanState::Idle %}
+  <p>No scan since the app started.</p>
+  {% when ScanState::Running with { read, total } %}
+    {% if let Some(total) = total %}
+  <p>Reading the tags of new and changed files: {{ read }} of {{ total }}.</p>
+  <progress value="{{ read }}" max="{{ total }}"></progress>
+    {% else %}
+  <p>Listing files…</p>
+  <progress></progress>
+    {% endif %}
+  {% when ScanState::Done with (summary) %}
+  {# No "files" after the counts, which would need a plural for each; the
+     sentence above says what is counted. A quick scan would show "0.0 s". #}
+  <p>
+    Last scan: {{ summary.added }} new, {{ summary.changed }} changed and
+    {{ summary.removed }} removed, in
+    {% if summary.seconds < 1.0 %}under a second{% else %}{{ "{:.1}"|format(summary.seconds) }} s{% endif %}.
+  </p>
+    {% if !summary.unreadable.is_empty() %}
+  <details>
+    {% let count = summary.unreadable.len() %}
+    <summary>{{ count }} file{{ count|pluralize }} could not be read and {{ count|pluralize("is", "are") }} left out of the index</summary>
+    <ul>
+      {% for (path, reason) in summary.unreadable %}
+      <li><code>{{ path }}</code>: {{ reason }}</li>
+      {% endfor %}
+    </ul>
+  </details>
+    {% endif %}
+  {% when ScanState::Failed with (error) %}
+  <p>The last scan failed and left the index as it was: {{ error }}</p>
+  {% endmatch %}
+  {% if !running() %}
+  <form method="post" action="/scan"><button type="submit" class="rescan">Rescan</button></form>
+  {% endif %}
+</section>
+{% endblock %}

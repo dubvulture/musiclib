@@ -3,19 +3,23 @@
 {% block title %}Library{% endblock %}
 
 {% block content %}
-{# A plain GET form, so search also works without JavaScript. With htmx, typing
-   re-requests this page and swaps in only its #results section. #}
-<form method="get" action="/" role="search">
-  <input type="search" name="q" value="{{ q }}" aria-label="Search"
-         placeholder="Search artists, albums, tracks"
-         hx-get="/" hx-trigger="input changed delay:300ms, search"
-         hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true">
-</form>
+<div class="toolbar">
+  {# A plain GET form, so search also works without JavaScript. With htmx, typing
+     re-requests this page and swaps in only its #results section. #}
+  <form method="get" action="/" role="search">
+    <input type="search" name="q" value="{{ q }}" aria-label="Search"
+           placeholder="Search artists, albums, tracks"
+           hx-get="/" hx-trigger="input changed delay:300ms, search"
+           hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true">
+  </form>
+  {# Starts a scan and opens the scan page, which shows its progress. #}
+  <form method="post" action="/scan"><button type="submit" class="rescan">Rescan</button></form>
+</div>
 
 <section id="results">
 {% if q.is_empty() %}
   {% if sections.is_empty() %}
-  <p>The index is empty.</p>
+  <p>The index is empty: press Rescan to read the library.</p>
   {% endif %}
   {# One card per artist. The name's link stretches over the whole card (see
      .artist-link in app.css); the album covers stay clickable on top of it. #}

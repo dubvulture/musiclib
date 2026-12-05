@@ -12,6 +12,7 @@ cookie = "0.18"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 sha2 = "0.10"
+taglib = { version = "0.1.0", path = "crates/taglib" }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net"] }
 tower-http = { version = "0.7.1", features = ["fs"] }
 
