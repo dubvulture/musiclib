@@ -3,6 +3,9 @@
 mod auth;
 mod browse;
 mod db;
+// TODO: drop the allow once the scanner reads tags through the mapping.
+#[allow(dead_code)]
+mod fields;
 
 use std::path::PathBuf;
 
