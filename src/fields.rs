@@ -24,8 +24,6 @@ pub struct CanonicalField {
     /// `musicbrainz_releasetrackid`, which Picard calls `musicbrainz_trackid`.
     pub name: &'static str,
     /// Name shown in the UI.
-    // TODO: drop the allow once the tag editor shows labels.
-    #[allow(dead_code)]
     pub label: &'static str,
     /// Key the field is written under.
     pub key: &'static str,
@@ -190,6 +188,16 @@ impl Tags {
         self.values(field).first().map(String::as_str)
     }
 
+    /// The values under `key` itself, which is upper-case.
+    pub fn get(&self, key: &str) -> &[String] {
+        self.0.get(key).map_or(&[], Vec::as_slice)
+    }
+
+    /// Every key with values, in no particular order.
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
+
     /// Each key of `field` that has values, with them, in key order: the
     /// first is the one `values` reads.
     pub fn by_key(&self, field: &CanonicalField) -> Vec<(&'static str, &[String])> {
@@ -213,8 +221,6 @@ pub fn named(name: &str) -> &'static CanonicalField {
 
 /// The field a Vorbis comment key holds, or `None` for an extra. Keys compare
 /// case-insensitively, as the Vorbis spec defines them.
-// TODO: drop the allow once the tag editor sorts keys into fields and extras.
-#[allow(dead_code)]
 pub fn field_for_key(key: &str) -> Option<&'static CanonicalField> {
     FIELDS
         .iter()

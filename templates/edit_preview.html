@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block title %}Preview{% endblock %}
+
+{% block content %}
+<h1>Preview</h1>
+
+{% if plans.is_empty() %}
+<p>Nothing to change: every track already has these values.</p>
+{% else %}
+<p>{{ plans.len() }} file{{ plans.len()|pluralize }} will change. Every change can be undone from the history.</p>
+
+{% for plan in plans %}
+<h2 class="path">{{ plan.path }}</h2>
+<table class="diff">
+  <thead><tr><th>Key</th><th>Now</th><th>After</th></tr></thead>
+  <tbody>
+    {% for change in plan.changes %}
+    <tr><td>{{ change.key }}</td><td>{{ change.old_text() }}</td><td>{{ change.new_text() }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endfor %}
+
+<form method="post" action="/edit/write">
+  {% for file in files %}
+  <input type="hidden" name="file" value="{{ file.size }} {{ file.mtime }} {{ file.path }}">
+  {% endfor %}
+  {% for (key, text) in texts %}
+  <input type="hidden" name="tag:{{ key }}" value="{{ text }}">
+  {% endfor %}
+  <button type="submit">Write {{ plans.len() }} file{{ plans.len()|pluralize }}</button>
+</form>
+{% endif %}
+
+<p><button type="button" class="quiet" onclick="history.back()">Back to the editor</button></p>
+{% endblock %}

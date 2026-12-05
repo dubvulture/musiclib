@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+<h1>{{ title }}</h1>
+{% for line in lines %}<p>{{ line }}</p>{% endfor %}
+{% if let Some(batch) = undo %}
+<form method="post" action="/history/{{ batch }}/undo"><button type="submit" class="quiet">Undo</button></form>
+{% endif %}
+<p>
+  {%- for (href, text) in links %}<a href="{{ href }}">{{ text }}</a>{% if !loop.last %} · {% endif %}{% endfor -%}
+</p>
+{% endblock %}

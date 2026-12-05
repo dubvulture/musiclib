@@ -28,12 +28,14 @@ nav [type="submit"] {
   align-items: start;
 }
 
-.toolbar > [role="search"] {
+.toolbar > [role="search"],
+.toolbar > span {
   flex: 1;
 }
 
-/* Problems and Rescan: outline buttons sized to their label. Pico makes submit
-   buttons filled and full width, too heavy for actions used now and then.
+/* Secondary actions, such as Rescan or Undo: outline buttons sized to their
+   label. Pico makes submit buttons filled and full width, too heavy for
+   actions used now and then.
    Hovering fills them, as Pico does for every button. The element in each
    selector matches the specificity of Pico's button[type=submit]. */
 button.quiet,
@@ -126,4 +128,24 @@ a.quiet {
 .artist .album {
   position: relative;
   z-index: 1;
+}
+
+/* The tag editor: each field's label beside its box. */
+.tag-fields label {
+  display: grid;
+  grid-template-columns: 12rem 1fr;
+  gap: 1rem;
+}
+
+.tag-fields textarea {
+  resize: vertical;
+}
+
+/* Values before and after a write keep their line breaks. */
+.diff td {
+  white-space: pre-line;
+}
+
+h2.path {
+  font-size: 1rem;
 }

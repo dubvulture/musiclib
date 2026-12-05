@@ -3,10 +3,12 @@
 mod auth;
 mod browse;
 mod db;
+mod edit;
 mod fields;
 mod layout;
 mod problems;
 mod scan;
+mod write;
 
 use std::path::PathBuf;
 
@@ -81,6 +83,11 @@ pub fn app(state: AppState) -> Router {
         .route("/albums/{id}/cover", get(browse::cover))
         .route("/scan", get(scan::status).post(scan::rescan))
         .route("/problems", get(problems::view))
+        .route("/edit", get(edit::form))
+        .route("/edit/preview", post(edit::preview))
+        .route("/edit/write", post(edit::write))
+        .route("/history", get(edit::history))
+        .route("/history/{id}/undo", post(edit::undo))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_login,

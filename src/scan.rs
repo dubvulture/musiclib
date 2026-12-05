@@ -92,12 +92,30 @@ fn start(db: db::Db, library: PathBuf, progress: Progress) {
 // ==============================================================================
 
 /// A FLAC file on disk, as the `files` table records it.
-struct OnDisk {
+pub(crate) struct OnDisk {
     /// Relative to the library root, '/'-separated.
-    path: String,
-    size: i64,
+    pub path: String,
+    pub size: i64,
     /// Nanoseconds since the Unix epoch.
-    mtime: i64,
+    pub mtime: i64,
+}
+
+impl OnDisk {
+    pub fn new(path: String, metadata: &std::fs::Metadata) -> Self {
+        let mtime = (metadata.modified().ok())
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |since| since.as_nanos() as i64);
+        Self {
+            path,
+            size: metadata.len() as i64,
+            mtime,
+        }
+    }
+}
+
+/// Whether a scan is running, which writes to the index must wait for.
+pub(crate) fn is_running(progress: &Progress) -> bool {
+    matches!(*lock(progress), ScanState::Running { .. })
 }
 
 #[derive(Default)]
@@ -203,52 +221,13 @@ pub(crate) fn scan(db: &db::Db, library: &Path, progress: &Progress) -> anyhow::
         }
     }
 
-    // New and changed files: an upsert keeps a changed file's id, then its
-    // tags are replaced. `pos` numbers the values in TagLib's order, which
-    // keeps the order of a key's values.
+    // New and changed files.
     let mut added = 0;
     for (file, info) in &read {
         if !indexed.contains_key(&file.path) {
             added += 1;
         }
-        let audio = &info.audio;
-        let file_id: i64 = tx
-            .query_row(
-                "INSERT INTO files (path, size, mtime, audio_md5, sample_rate, bits, channels,
-                                    duration_ms, pictures)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-                 ON CONFLICT (path) DO UPDATE SET
-                   size = excluded.size, mtime = excluded.mtime,
-                   audio_md5 = excluded.audio_md5, sample_rate = excluded.sample_rate,
-                   bits = excluded.bits, channels = excluded.channels,
-                   duration_ms = excluded.duration_ms, pictures = excluded.pictures
-                 RETURNING id",
-                params![
-                    file.path,
-                    file.size,
-                    file.mtime,
-                    &audio.md5[..],
-                    audio.sample_rate,
-                    audio.bits,
-                    audio.channels,
-                    audio.duration_ms,
-                    info.pictures.len() as i64,
-                ],
-                |row| row.get(0),
-            )
-            .with_context(|| format!("index {}", file.path))?;
-        tx.execute("DELETE FROM tags WHERE file_id = ?1", [file_id])
-            .with_context(|| format!("clear the old tags of {}", file.path))?;
-        let mut insert = tx
-            .prepare_cached("INSERT INTO tags (file_id, key, pos, value) VALUES (?1, ?2, ?3, ?4)")
-            .context("prepare the tag insert")?;
-        let values =
-            (info.fields.iter()).flat_map(|field| field.values.iter().map(|v| (&field.key, v)));
-        for (pos, (key, value)) in values.enumerate() {
-            insert
-                .execute(params![file_id, key, pos as i64, value])
-                .with_context(|| format!("index the tags of {}", file.path))?;
-        }
+        index_file(&tx, file, info)?;
     }
 
     rebuild_albums(&tx)?;
@@ -271,6 +250,57 @@ pub(crate) fn scan(db: &db::Db, library: &Path, progress: &Progress) -> anyhow::
         unreadable,
         seconds: started.elapsed().as_secs_f64(),
     })
+}
+
+/// Records one file read from disk in the index: an upsert keeps a changed
+/// file's id, then its tags are replaced. `pos` numbers the values in
+/// TagLib's order, which keeps the order of a key's values.
+///
+/// The albums are left as they were: call `rebuild_albums` after the last file.
+pub(crate) fn index_file(
+    tx: &Connection,
+    file: &OnDisk,
+    info: &taglib::FlacInfo,
+) -> anyhow::Result<()> {
+    let audio = &info.audio;
+    let file_id: i64 = tx
+        .query_row(
+            "INSERT INTO files (path, size, mtime, audio_md5, sample_rate, bits, channels,
+                                duration_ms, pictures)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT (path) DO UPDATE SET
+               size = excluded.size, mtime = excluded.mtime,
+               audio_md5 = excluded.audio_md5, sample_rate = excluded.sample_rate,
+               bits = excluded.bits, channels = excluded.channels,
+               duration_ms = excluded.duration_ms, pictures = excluded.pictures
+             RETURNING id",
+            params![
+                file.path,
+                file.size,
+                file.mtime,
+                &audio.md5[..],
+                audio.sample_rate,
+                audio.bits,
+                audio.channels,
+                audio.duration_ms,
+                info.pictures.len() as i64,
+            ],
+            |row| row.get(0),
+        )
+        .with_context(|| format!("index {}", file.path))?;
+    tx.execute("DELETE FROM tags WHERE file_id = ?1", [file_id])
+        .with_context(|| format!("clear the old tags of {}", file.path))?;
+    let mut insert = tx
+        .prepare_cached("INSERT INTO tags (file_id, key, pos, value) VALUES (?1, ?2, ?3, ?4)")
+        .context("prepare the tag insert")?;
+    let values =
+        (info.fields.iter()).flat_map(|field| field.values.iter().map(|v| (&field.key, v)));
+    for (pos, (key, value)) in values.enumerate() {
+        insert
+            .execute(params![file_id, key, pos as i64, value])
+            .with_context(|| format!("index the tags of {}", file.path))?;
+    }
+    Ok(())
 }
 
 /// Lists the FLAC files under `dir` into `listing`, with paths relative to
@@ -313,14 +343,7 @@ fn list(library: &Path, dir: &Path, listing: &mut Listing) -> anyhow::Result<()>
             let metadata = entry
                 .metadata()
                 .with_context(|| format!("stat {}", path.display()))?;
-            let mtime = (metadata.modified().ok())
-                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-                .map_or(0, |since| since.as_nanos() as i64);
-            listing.files.push(OnDisk {
-                path: relative,
-                size: metadata.len() as i64,
-                mtime,
-            });
+            listing.files.push(OnDisk::new(relative, &metadata));
         }
     }
     Ok(())
@@ -337,7 +360,7 @@ type AlbumKey = (Option<String>, Option<String>);
 /// scans unless albums are added or removed before them.
 // shortcut: ids can shift when albums come or go, breaking saved album links;
 // match albums to their old rows if that starts to matter.
-fn rebuild_albums(tx: &Connection) -> anyhow::Result<()> {
+pub(crate) fn rebuild_albums(tx: &Connection) -> anyhow::Result<()> {
     let albumartist = fields::named("albumartist");
     let artist = fields::named("artist");
     let album = fields::named("album");

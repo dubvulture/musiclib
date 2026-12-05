@@ -1,0 +1,7 @@
+{#- The newline after the textarea's tag is dropped by the browser, so a value
+    starting with a line break keeps it. #}
+<label>
+  <span>{{ row.label }}{% if row.field.is_some() %}<br><small>{{ row.key }}</small>{% endif %}</span>
+  <textarea name="tag:{{ row.key }}" rows="{{ row.lines() }}">
+{{ row.text }}</textarea>
+</label>

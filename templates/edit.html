@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block title %}Edit tags{% endblock %}
+
+{% block content %}
+<p>
+  {% if let Some(id) = album_id %}<a href="/albums/{{ id }}">{{ album }}</a>{% else %}{{ album }}{% endif %} ›
+  Edit tags
+</p>
+<h1>Edit tags</h1>
+
+<details>
+  <summary>{{ files.len() }} track{{ files.len()|pluralize }}</summary>
+  <ul>
+    {% for file in files %}<li>{{ file.path }}</li>{% endfor %}
+  </ul>
+</details>
+
+<p>
+  One value per line, except in Lyrics and Comment. {{ MULTIPLE }} marks a field
+  the tracks disagree on: left as it is, each track keeps its own values.
+  Clear a field to remove it.
+</p>
+
+<form method="post" action="/edit/preview">
+  {% for file in files %}
+  <input type="hidden" name="file" value="{{ file.size }} {{ file.mtime }} {{ file.path }}">
+  {% endfor %}
+
+  <div class="tag-fields">
+    {% for row in fields %}{% include "edit_row.html" %}{% endfor %}
+  </div>
+
+  {% if !extras.is_empty() %}
+  <h2>Extra keys</h2>
+  <p>Keys that are not canonical fields, kept as they are.</p>
+  <div class="tag-fields">
+    {% for row in extras %}{% include "edit_row.html" %}{% endfor %}
+  </div>
+  {% endif %}
+
+  <details>
+    <summary>Empty fields</summary>
+    <div class="tag-fields">
+      {% for row in empty_fields %}{% include "edit_row.html" %}{% endfor %}
+    </div>
+  </details>
+
+  <button type="submit">Preview changes</button>
+</form>
+{% endblock %}

@@ -255,6 +255,7 @@ pub async fn artist(
 // ==============================================================================
 
 struct Track {
+    path: String,
     disc: String,
     number: String,
     title: String,
@@ -324,6 +325,7 @@ pub async fn album(
                     .map(|stem| stem.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 let track = Track {
+                    path: path.clone(),
                     duration: row
                         .get::<_, Option<i64>>(1)?
                         .map(format_duration)
