@@ -2,6 +2,7 @@
 
 mod auth;
 mod browse;
+mod covers;
 mod db;
 mod edit;
 mod fields;
@@ -90,6 +91,8 @@ pub fn app(state: AppState) -> Router {
         .route("/edit/write", post(edit::write))
         .route("/moves", get(moves::preview))
         .route("/moves/run", post(moves::run))
+        .route("/covers", get(covers::preview))
+        .route("/covers/run", post(covers::run))
         .route("/history", get(journal::history))
         .route("/history/{id}/undo", post(journal::undo))
         .route_layer(middleware::from_fn_with_state(
@@ -204,12 +207,13 @@ async fn main() -> anyhow::Result<()> {
 
 #[cfg(test)]
 pub mod test_support {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use axum::body::Body;
-    use axum::http::Request;
+    use axum::http::{Request, StatusCode, header};
     use axum::response::{IntoResponse, Response};
     use axum_extra::extract::cookie::{Cookie, SignedCookieJar};
+    use http_body_util::BodyExt;
     use rusqlite::Connection;
     use tower::ServiceExt;
 
@@ -220,9 +224,7 @@ pub mod test_support {
 
     /// State over an empty in-memory index and the fixture library.
     pub fn state(password: &str) -> AppState {
-        let db = db::init(Connection::open_in_memory().expect("in-memory DB opens"))
-            .expect("schema applies to an empty DB");
-        AppState::new(SECRET, password, db, fixture_library())
+        AppState::new(SECRET, password, empty_index(), fixture_library())
     }
 
     /// A tiny library tree with a few `folder.jpg` files, checked into git.
@@ -260,5 +262,120 @@ pub mod test_support {
     /// A login cookie valid for a minute.
     pub fn login_cookie(state: &AppState) -> String {
         forged_cookie(state, auth::now() + 60)
+    }
+
+    /// A fresh, empty folder under target/, as tests write nowhere else.
+    pub fn scratch(module: &str, test: &str) -> PathBuf {
+        let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target/tmp")
+            .join(module)
+            .join(test);
+        if folder.exists() {
+            std::fs::remove_dir_all(&folder).expect("old test folder is removable");
+        }
+        std::fs::create_dir_all(&folder).expect("target/ is writable");
+        folder
+    }
+
+    pub fn empty_index() -> db::Db {
+        db::init(Connection::open_in_memory().expect("in-memory DB opens"))
+            .expect("schema applies to an empty DB")
+    }
+
+    /// Copies the tree at `from` to `to`.
+    pub fn copy_tree(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).expect("target/ is writable");
+        for entry in std::fs::read_dir(from).expect("test data is readable") {
+            let entry = entry.expect("entry is readable");
+            let target = to.join(entry.file_name());
+            if entry.file_type().expect("type is readable").is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), target).expect("file copies");
+            }
+        }
+    }
+
+    /// Every file under `folder` but NAS litter, as sorted relative paths.
+    pub fn tree(folder: &Path) -> Vec<String> {
+        fn walk(root: &Path, folder: &Path, files: &mut Vec<String>) {
+            for entry in std::fs::read_dir(folder).expect("folder is readable") {
+                let entry = entry.expect("entry is readable");
+                if crate::scan::is_litter(&entry.file_name()) {
+                    continue;
+                }
+                if entry.file_type().expect("type is readable").is_dir() {
+                    walk(root, &entry.path(), files);
+                } else {
+                    let path = entry.path();
+                    let relative = path.strip_prefix(root).expect("under the root");
+                    files.push(relative.to_string_lossy().into_owned());
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(folder, folder, &mut files);
+        files.sort();
+        files
+    }
+
+    /// Sends a logged-in request with a form body; returns the status and body.
+    pub async fn request(
+        state: &AppState,
+        method: &str,
+        uri: &str,
+        form: &str,
+    ) -> (StatusCode, String) {
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::COOKIE, login_cookie(state))
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(form.to_owned()))
+            .expect("request is well-formed");
+        let response = send(state, request).await;
+        let status = response.status();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body is in memory");
+        (
+            status,
+            String::from_utf8_lossy(&body.to_bytes()).into_owned(),
+        )
+    }
+
+    /// Percent-encodes a form or query value.
+    pub fn encode(text: &str) -> String {
+        (text.bytes())
+            .map(|byte| match byte {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                    (byte as char).to_string()
+                }
+                _ => format!("%{byte:02X}"),
+            })
+            .collect()
+    }
+
+    /// The run form a preview page holds, as a form body: its `file` inputs,
+    /// with the page's character references decoded and the values encoded.
+    pub fn run_form(page: &str) -> String {
+        let mut fields = Vec::new();
+        for part in page.split(r#"name="file" value=""#).skip(1) {
+            let html = &part[..part.find('"').expect("value is quoted")];
+            let mut value = String::new();
+            let mut rest = html;
+            while let Some(at) = rest.find("&#") {
+                value.push_str(&rest[..at]);
+                let end = rest[at..].find(';').expect("reference ends") + at;
+                let code = rest[at + 2..end].parse().expect("decimal reference");
+                value.push(char::from_u32(code).expect("valid character"));
+                rest = &rest[end + 1..];
+            }
+            value.push_str(rest);
+            fields.push(format!("file={}", encode(&value)));
+        }
+        fields.join("&")
     }
 }

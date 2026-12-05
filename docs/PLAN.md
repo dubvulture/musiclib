@@ -124,10 +124,10 @@ Rejected:
 
    - A sync run is idempotent. After a restart, rerunning it resumes where it stopped.
 7. **Covers: `folder.jpg` only.**
-   - At the album root and in each disc folder, in the library and in every mirror.
+   - In each folder holding tracks, in the library and in every mirror: the album folder, or each `Disc N` folder of a multi-disc album. The root of a multi-disc album needs none.
    - Never embedded in outputs.
    - Problems view fixes:
-     - A disc folder without `folder.jpg`: copy it from the album root.
+     - A disc folder without `folder.jpg`: copy it from the album root, if that has one.
      - Embedded FLAC art (PICTURE blocks, or base64 `METADATA_BLOCK_PICTURE`/`COVERART` comments): extract it to `folder.jpg` if missing, then strip it.
 8. **Path layout** (FLAC library; mirrors follow):
 

@@ -169,6 +169,16 @@ pub const FIELDS: &[CanonicalField] = &[
 pub struct Tags(HashMap<String, Vec<String>>);
 
 impl Tags {
+    /// Tags from (key, value) pairs, in order.
+    #[cfg(test)]
+    pub fn from_pairs(pairs: &[(&str, &str)]) -> Self {
+        let mut tags = Self::default();
+        for (key, value) in pairs {
+            tags.push(key, (*value).to_owned());
+        }
+        tags
+    }
+
     /// Adds a value under `key`, after the values already there.
     pub fn push(&mut self, key: &str, value: String) {
         self.0

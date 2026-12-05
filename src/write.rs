@@ -1,11 +1,11 @@
-//! Tag writes that never leave a library file half-written.
+//! Tag and picture writes that never leave a library file half-written.
 //!
 //! TagLib saves a FLAC file in place, and when the new tags outgrow the
 //! padding it moves the audio after them: a crash or power cut mid-save would
-//! corrupt the file, and the undo journal holds tag values, not audio. So
-//! every write goes to a copy beside the file, the copy is checked, and only
-//! then does it replace the file, in one `rename`, which a crash cannot leave
-//! halfway.
+//! corrupt the file, and the undo journal holds tags and pictures, not audio.
+//! So every write goes to a copy beside the file, the copy is checked, and
+//! only then does it replace the file, in one `rename`, which a crash cannot
+//! leave halfway.
 //!
 //! The price is a full copy per file written. The replaced file is a new
 //! file: its permissions and owner are carried over, but hard links to the
@@ -19,7 +19,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use anyhow::{Context, ensure};
-use taglib::{FieldChange, FlacInfo};
+use taglib::{FieldChange, FlacInfo, NewPicture};
 
 /// Applies `changes` to the Vorbis comments of the FLAC file at `path`, as
 /// `taglib::write_flac` does, without ever leaving the file half-written.
@@ -29,6 +29,78 @@ use taglib::{FieldChange, FlacInfo};
 /// When the copy cannot be made, written, checked or put in place. The file
 /// at `path` is then unchanged.
 pub fn write_tags(path: &Path, changes: &[FieldChange]) -> anyhow::Result<()> {
+    let write = |copy: &Path| Ok(taglib::write_flac(copy, changes)?);
+    let check = |before: &FlacInfo, after: &FlacInfo| {
+        // Only the changed keys changed.
+        let mut expected = fields(before);
+        for change in changes {
+            let key = change.key.to_ascii_uppercase();
+            if change.values.is_empty() {
+                expected.remove(&key);
+            } else {
+                expected.insert(key, change.values.clone());
+            }
+        }
+        ensure!(
+            fields(after) == expected,
+            "the copy's tags are not the ones written"
+        );
+        ensure!(
+            after.pictures.len() == before.pictures.len(),
+            "the copy lost or gained pictures"
+        );
+        Ok(())
+    };
+    rewrite(path, write, check).with_context(|| format!("write the tags of {}", path.display()))
+}
+
+/// Removes every picture embedded in the FLAC file at `path`, as
+/// `taglib::remove_pictures` does, without ever leaving it half-written.
+///
+/// # Errors
+///
+/// As `write_tags`.
+pub fn remove_pictures(path: &Path) -> anyhow::Result<()> {
+    let check = |before: &FlacInfo, after: &FlacInfo| {
+        ensure!(fields(after) == fields(before), "the copy's tags changed");
+        ensure!(after.pictures.is_empty(), "the copy kept pictures");
+        Ok(())
+    };
+    rewrite(path, |copy| Ok(taglib::remove_pictures(copy)?), check)
+        .with_context(|| format!("remove the pictures of {}", path.display()))
+}
+
+/// Adds `pictures` to the FLAC file at `path`, as `taglib::add_pictures`
+/// does, without ever leaving it half-written.
+///
+/// # Errors
+///
+/// As `write_tags`.
+pub fn add_pictures(path: &Path, pictures: &[NewPicture]) -> anyhow::Result<()> {
+    let check = |before: &FlacInfo, after: &FlacInfo| {
+        ensure!(fields(after) == fields(before), "the copy's tags changed");
+        ensure!(
+            after.pictures.len() == before.pictures.len() + pictures.len(),
+            "the copy did not gain the pictures"
+        );
+        Ok(())
+    };
+    rewrite(
+        path,
+        |copy| Ok(taglib::add_pictures(copy, pictures)?),
+        check,
+    )
+    .with_context(|| format!("add pictures to {}", path.display()))
+}
+
+/// Applies `write` to a copy of the FLAC file at `path`, then puts the copy
+/// in place if `check`, given the file's metadata before and the copy's
+/// after, finds it right, and its audio is the file's.
+fn rewrite(
+    path: &Path,
+    write: impl FnOnce(&Path) -> anyhow::Result<()>,
+    check: impl FnOnce(&FlacInfo, &FlacInfo) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
     // Hidden, so a scan skips it, and in the same folder, so the rename stays
     // on one file system.
     let mut name = OsString::from(".");
@@ -36,42 +108,31 @@ pub fn write_tags(path: &Path, changes: &[FieldChange]) -> anyhow::Result<()> {
     name.push(".writing");
     let copy = path.with_file_name(name);
 
-    let written = write_copy(path, &copy, changes);
+    let written = write_copy(path, &copy, write, check);
     if written.is_err() {
         // Best effort: a copy left behind is hidden from scans, and the next
         // write to the same file replaces it.
         let _ = fs::remove_file(&copy);
     }
-    written.with_context(|| format!("write the tags of {}", path.display()))
+    written
 }
 
-fn write_copy(path: &Path, copy: &Path, changes: &[FieldChange]) -> anyhow::Result<()> {
+fn write_copy(
+    path: &Path,
+    copy: &Path,
+    write: impl FnOnce(&Path) -> anyhow::Result<()>,
+    check: impl FnOnce(&FlacInfo, &FlacInfo) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
     let before = taglib::read_flac(path).context("read the file")?;
     // `fs::copy` carries the permissions over; the owner follows below.
     fs::copy(path, copy).context("copy the file")?;
-    taglib::write_flac(copy, changes).context("write the copy")?;
+    write(copy).context("write the copy")?;
 
     // TagLib is trusted to write what it is given, but this is the master
-    // copy: check that only the changed keys changed, and that the audio
+    // copy: check that only what was asked for changed, and that the audio
     // did not move by a byte.
-    let mut expected = fields(&before);
-    for change in changes {
-        let key = change.key.to_ascii_uppercase();
-        if change.values.is_empty() {
-            expected.remove(&key);
-        } else {
-            expected.insert(key, change.values.clone());
-        }
-    }
     let after = taglib::read_flac(copy).context("read the copy back")?;
-    ensure!(
-        fields(&after) == expected,
-        "the copy's tags are not the ones written"
-    );
-    ensure!(
-        after.pictures.len() == before.pictures.len(),
-        "the copy lost or gained pictures"
-    );
+    check(&before, &after)?;
     ensure!(same_audio(path, copy)?, "the copy's audio differs");
 
     let original = fs::metadata(path).context("stat the file")?;
@@ -175,13 +236,7 @@ mod tests {
 
     /// A fresh copy of a test clip, under target/ as tests write nowhere else.
     fn scratch_clip(test: &str) -> PathBuf {
-        let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("target/tmp/write")
-            .join(test);
-        if folder.exists() {
-            fs::remove_dir_all(&folder).expect("old test folder is removable");
-        }
-        fs::create_dir_all(&folder).expect("target/ is writable");
+        let folder = crate::test_support::scratch("write", test);
         let clip = folder.join("01 - Zesafe.flac");
         fs::copy(source(), &clip).expect("clip is in the checkout: run git lfs pull");
         clip

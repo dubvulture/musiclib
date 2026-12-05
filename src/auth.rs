@@ -118,10 +118,6 @@ mod tests {
     use super::*;
     use crate::test_support::{PASSWORD, cookie_pair, forged_cookie, login_cookie, send, state};
 
-    fn test_state() -> AppState {
-        state(PASSWORD)
-    }
-
     fn get(uri: &str, cookie: Option<&str>) -> Request<Body> {
         let mut request = Request::get(uri);
         if let Some(cookie) = cookie {
@@ -150,13 +146,13 @@ mod tests {
 
     #[tokio::test]
     async fn no_cookie_redirects_to_login() {
-        let state = test_state();
+        let state = state(PASSWORD);
         assert!(redirects_to(&send(&state, get("/", None)).await, "/login"));
     }
 
     #[tokio::test]
     async fn htmx_requests_get_hx_redirect() {
-        let state = test_state();
+        let state = state(PASSWORD);
         let request = Request::get("/")
             .header("hx-request", "true")
             .body(Body::empty())
@@ -168,7 +164,7 @@ mod tests {
 
     #[tokio::test]
     async fn wrong_password_shows_the_form_again() {
-        let state = test_state();
+        let state = state(PASSWORD);
         let response = send(&state, post_login("nope")).await;
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         assert!(!response.headers().contains_key(header::SET_COOKIE));
@@ -183,7 +179,7 @@ mod tests {
 
     #[tokio::test]
     async fn right_password_logs_in_for_30_days() {
-        let state = test_state();
+        let state = state(PASSWORD);
         let response = send(&state, post_login(PASSWORD)).await;
         assert!(redirects_to(&response, "/"));
         let header = set_cookie(&response);
@@ -203,7 +199,7 @@ mod tests {
 
     #[tokio::test]
     async fn tampered_cookie_is_rejected() {
-        let state = test_state();
+        let state = state(PASSWORD);
         // Appending a digit pushes the expiry far into the future, but breaks
         // the signature.
         let cookie = format!("{}9", login_cookie(&state));
@@ -215,7 +211,7 @@ mod tests {
 
     #[tokio::test]
     async fn expired_cookie_is_rejected() {
-        let state = test_state();
+        let state = state(PASSWORD);
         let fresh = login_cookie(&state);
         assert_eq!(
             send(&state, get("/", Some(&fresh))).await.status(),
@@ -230,7 +226,7 @@ mod tests {
 
     #[tokio::test]
     async fn password_change_revokes_cookies() {
-        let cookie = login_cookie(&test_state());
+        let cookie = login_cookie(&state(PASSWORD));
         let new = state("a new password");
         assert!(redirects_to(
             &send(&new, get("/", Some(&cookie))).await,
@@ -241,7 +237,7 @@ mod tests {
     #[tokio::test]
     async fn logout_clears_the_cookie() {
         // The jar only emits a removal for a cookie the request carried.
-        let state = test_state();
+        let state = state(PASSWORD);
         let request = Request::post("/logout")
             .header(header::COOKIE, login_cookie(&state))
             .body(Body::empty())
@@ -254,14 +250,14 @@ mod tests {
     #[tokio::test]
     async fn static_files_need_no_login() {
         // A missing file answers 404, not a redirect: /static is outside the gate.
-        let state = test_state();
+        let state = state(PASSWORD);
         let response = send(&state, get("/static/missing.css", None)).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
     async fn browser_pages_need_a_login() {
-        let state = test_state();
+        let state = state(PASSWORD);
         for uri in ["/artist?name=x", "/albums/1", "/albums/1/cover"] {
             assert!(
                 redirects_to(&send(&state, get(uri, None)).await, "/login"),

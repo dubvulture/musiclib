@@ -17,7 +17,7 @@ use axum::response::{Redirect, Response};
 use rusqlite::{Connection, params};
 
 use crate::fields::{self, CanonicalField, Tags};
-use crate::{AppError, AppState, browse, db, page};
+use crate::{AppError, AppState, db, page};
 
 // ==============================================================================
 // Progress, shared between the scan and the scan page
@@ -92,6 +92,7 @@ fn start(db: db::Db, library: PathBuf, progress: Progress) {
 // ==============================================================================
 
 /// A FLAC file on disk, as the `files` table records it.
+#[derive(Clone)]
 pub(crate) struct OnDisk {
     /// Relative to the library root, '/'-separated.
     pub path: String,
@@ -329,9 +330,9 @@ pub(crate) fn is_litter(name: &std::ffi::OsStr) -> bool {
 }
 
 /// Rebuilds the list of folders that should hold a folder.jpg from the
-/// indexed files: each folder with FLAC files in it, and the album root above
-/// a `Disc N` folder. A folder holding only folders, such as an artist's,
-/// needs no cover, nor does the library root.
+/// indexed files: each folder with FLAC files in it. A folder holding only
+/// folders needs no cover: an artist's, the library root, and the root of a
+/// multi-disc album, whose `Disc N` folders each hold their own.
 pub(crate) fn rebuild_dirs(tx: &Connection, library: &Path) -> anyhow::Result<()> {
     let mut statement = tx
         .prepare("SELECT path FROM files")
@@ -341,18 +342,9 @@ pub(crate) fn rebuild_dirs(tx: &Connection, library: &Path) -> anyhow::Result<()
         .context("query the file paths")?
         .collect::<Result<_, _>>()
         .context("read the file paths")?;
-    let mut album_dirs = BTreeSet::new();
-    for path in &paths {
-        let Some((dir, _)) = path.rsplit_once('/') else {
-            continue;
-        };
-        album_dirs.insert(dir);
-        if let Some((album_root, name)) = dir.rsplit_once('/')
-            && browse::is_disc_folder(name)
-        {
-            album_dirs.insert(album_root);
-        }
-    }
+    let album_dirs: BTreeSet<&str> = (paths.iter())
+        .filter_map(|path| Some(path.rsplit_once('/')?.0))
+        .collect();
 
     tx.execute("DELETE FROM dirs", [])
         .context("clear the folder list")?;
@@ -524,11 +516,10 @@ mod tests {
 
     use axum::body::Body;
     use axum::http::{Request, StatusCode, header};
-    use http_body_util::BodyExt;
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::test_support::{PASSWORD, login_cookie, send, state};
+    use crate::test_support::{PASSWORD, empty_index, login_cookie, request, scratch, send, state};
 
     // The clips are in Git LFS. Without them (no `git lfs pull`) these tests
     // fail rather than skip: a skip would pass unchecked.
@@ -544,11 +535,6 @@ mod tests {
 
     fn clip_path(clip: &Value) -> &str {
         clip["path"].as_str().expect("manifest paths are strings")
-    }
-
-    fn empty_index() -> db::Db {
-        db::init(Connection::open_in_memory().expect("in-memory DB opens"))
-            .expect("schema applies to an empty DB")
     }
 
     fn scan_into(db: &db::Db, library: &Path) -> Summary {
@@ -695,10 +681,7 @@ mod tests {
     fn rescans_read_only_what_changed() {
         // Three clips, plus NAS metadata the scan must skip although it holds
         // `.flac` names. Built under target/, as tests write nothing elsewhere.
-        let library = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/tmp/rescans");
-        if library.exists() {
-            std::fs::remove_dir_all(&library).expect("old test library is removable");
-        }
+        let library = scratch("scan", "rescans");
         let manifest = manifest();
         let clips: Vec<&str> = manifest.iter().take(3).map(clip_path).collect();
         for clip in &clips {
@@ -757,15 +740,11 @@ mod tests {
     #[tokio::test]
     async fn rescan_runs_in_the_background_and_reports_on_the_scan_page() {
         let state = state(PASSWORD);
-        let request = |method: &str| {
-            Request::builder()
-                .method(method)
-                .uri("/scan")
-                .header(header::COOKIE, login_cookie(&state))
-                .body(Body::empty())
-                .expect("request is well-formed")
-        };
-        let response = send(&state, request("POST")).await;
+        let post = Request::post("/scan")
+            .header(header::COOKIE, login_cookie(&state))
+            .body(Body::empty())
+            .expect("request is well-formed");
+        let response = send(&state, post).await;
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
         assert_eq!(response.headers()[header::LOCATION], "/scan");
 
@@ -773,15 +752,8 @@ mod tests {
         while matches!(*lock(&state.scan), ScanState::Running { .. }) {
             tokio::task::yield_now().await;
         }
-        let response = send(&state, request("GET")).await;
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = response
-            .into_body()
-            .collect()
-            .await
-            .expect("body is in memory")
-            .to_bytes();
-        let body = String::from_utf8_lossy(&body);
+        let (status, body) = request(&state, "GET", "/scan", "").await;
+        assert_eq!(status, StatusCode::OK);
         assert!(body.contains("Last scan: 0 new"), "{body}");
         assert!(
             !body.contains("hx-trigger"),

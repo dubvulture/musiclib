@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}Fix covers{% endblock %}
+
+{% block content %}
+<h1>Fix covers</h1>
+
+{% if albums.is_empty() %}
+<p>Nothing to fix.</p>
+{% else %}
+<p>
+  Each folder below gets a <code>folder.jpg</code>, from the art embedded in its
+  tracks or from the album root; then the art embedded in the album's tracks is
+  removed. Folders with no cover to copy are left as they are. The whole run can
+  be undone from the history.
+</p>
+
+{% for album in albums %}
+<h2 class="path"><a href="/albums/{{ album.album_id }}">{{ album.name }}</a></h2>
+<ul>
+  {% for cover in album.covers %}
+  <li>Create {{ cover.path }}, from {{ cover.source }}</li>
+  {% endfor %}
+  {% if !album.strip.is_empty() %}
+  <li>Remove the art embedded in {{ album.strip.len() }} track{{ album.strip.len()|pluralize }}</li>
+  {% endif %}
+</ul>
+{% endfor %}
+
+<form method="post" action="/covers/run">
+  {% for album in albums %}{% for file in album.files %}
+  <input type="hidden" name="file" value="{{ file.size }} {{ file.mtime }} {{ file.path }}">
+  {% endfor %}{% endfor %}
+  <button type="submit">Fix {{ albums.len() }} album{{ albums.len()|pluralize }}</button>
+</form>
+{% endif %}
+
+{% if !blocked.is_empty() %}
+<details>
+  <summary>{{ blocked.len() }} album{{ blocked.len()|pluralize }} cannot be fixed yet</summary>
+  <ul>
+    {% for album in blocked %}
+    <li><a href="/albums/{{ album.album_id }}">{{ album.name }}</a>: {{ album.reason }}</li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
+{% endblock %}

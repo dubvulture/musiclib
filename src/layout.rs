@@ -199,14 +199,6 @@ fn segment(name: &str) -> Result<String, String> {
 mod tests {
     use super::*;
 
-    fn tags(pairs: &[(&str, &str)]) -> Tags {
-        let mut tags = Tags::default();
-        for (key, value) in pairs {
-            tags.push(key, (*value).to_owned());
-        }
-        tags
-    }
-
     /// A track of a one-disc album, with `extra` added or replacing values.
     fn track(number: &str, title: &str, extra: &[(&str, &str)]) -> Tags {
         let mut pairs = vec![
@@ -219,7 +211,7 @@ mod tests {
         ];
         pairs.retain(|(key, _)| !extra.iter().any(|(extra_key, _)| extra_key == key));
         pairs.extend_from_slice(extra);
-        tags(&pairs)
+        Tags::from_pairs(&pairs)
     }
 
     fn paths(tracks: &[Tags]) -> Result<Option<Vec<String>>, String> {
@@ -257,7 +249,7 @@ mod tests {
                 ("TRACKNUMBER", track),
                 ("TITLE", title),
             ]);
-            tags(&pairs)
+            Tags::from_pairs(&pairs)
         };
         let tracks = [
             disc("1", "Getakeb", "1", "Bozo Erahubihuj"),
@@ -353,7 +345,7 @@ mod tests {
                 ("TITLE", "Zesafe"),
             ];
             pairs.extend_from_slice(extra);
-            tags(&pairs)
+            Tags::from_pairs(&pairs)
         };
         let one_disc = Ok(Some(vec![
             "Igevohatu/1997 - YB Kulapeni/01 - Zesafe.flac".to_owned(),

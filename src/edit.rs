@@ -571,7 +571,7 @@ fn write_batch(
 
 /// Brings the index in line with files just written, then regroups the
 /// albums, which a changed album or album artist moves tracks between.
-fn reindex(db: &db::Db, library: &Path, paths: &[&str]) -> anyhow::Result<()> {
+pub(crate) fn reindex(db: &db::Db, library: &Path, paths: &[&str]) -> anyhow::Result<()> {
     let mut read = Vec::new();
     for path in paths {
         let full = library.join(path);
@@ -664,19 +664,11 @@ pub(crate) fn undo_tags(
 mod tests {
     use std::path::PathBuf;
 
-    use axum::body::Body;
-    use axum::http::{Request, header};
-    use http_body_util::BodyExt;
-    use rusqlite::Connection;
-
     use super::*;
-    use crate::test_support::{PASSWORD, SECRET, login_cookie, send};
+    use crate::test_support::{PASSWORD, SECRET, empty_index, encode, request, scratch};
 
     fn track(path: &str, pairs: &[(&str, &str)]) -> Track {
-        let mut tags = Tags::default();
-        for (key, value) in pairs {
-            tags.push(key, (*value).to_owned());
-        }
+        let tags = Tags::from_pairs(pairs);
         let file = OnDisk {
             path: path.to_owned(),
             size: 0,
@@ -797,44 +789,6 @@ mod tests {
     // Through the routes, on copies of two clips
     // ==========================================================================
 
-    /// Percent-encodes a form or query value.
-    fn encode(text: &str) -> String {
-        (text.bytes())
-            .map(|byte| match byte {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                    (byte as char).to_string()
-                }
-                _ => format!("%{byte:02X}"),
-            })
-            .collect()
-    }
-
-    async fn request(
-        state: &AppState,
-        method: &str,
-        uri: &str,
-        form: &str,
-    ) -> (StatusCode, String) {
-        let request = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(header::COOKIE, login_cookie(state))
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(Body::from(form.to_owned()))
-            .expect("request is well-formed");
-        let response = send(state, request).await;
-        let status = response.status();
-        let body = response
-            .into_body()
-            .collect()
-            .await
-            .expect("body is in memory");
-        (
-            status,
-            String::from_utf8_lossy(&body.to_bytes()).into_owned(),
-        )
-    }
-
     fn album_of(path: &Path) -> Vec<String> {
         let info = taglib::read_flac(path).expect("clip reads");
         let album = info.fields.into_iter().find(|field| field.key == "ALBUM");
@@ -845,10 +799,7 @@ mod tests {
     async fn edits_are_previewed_written_and_undone() {
         // Copies of two clips, under target/ as tests write nowhere else.
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let library = root.join("target/tmp/edit");
-        if library.exists() {
-            std::fs::remove_dir_all(&library).expect("old test library is removable");
-        }
+        let library = scratch("edit", "edits_are_previewed_written_and_undone");
         let album = "Igevohatu/1997 - YB Kulapeni";
         std::fs::create_dir_all(library.join(album)).expect("target/ is writable");
         let clips = ["01 - ZesAfe.flac", "02 - Udakegos Ilebube.flac"];
@@ -862,9 +813,7 @@ mod tests {
             .each_ref()
             .map(|path| taglib::read_flac(path).expect("clip reads"));
 
-        let db = db::init(Connection::open_in_memory().expect("in-memory DB opens"))
-            .expect("schema applies to an empty DB");
-        let state = AppState::new(SECRET, PASSWORD, db, library.clone());
+        let state = AppState::new(SECRET, PASSWORD, empty_index(), library.clone());
         scan::scan(&state.db, &library, &Default::default()).expect("scan succeeds");
         let files: Vec<String> = {
             let conn = state.db.lock().expect("fresh lock");

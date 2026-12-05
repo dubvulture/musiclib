@@ -39,7 +39,7 @@ CREATE TABLE albums (
 );
 
 -- The folders that should hold a folder.jpg, for "missing folder.jpg": each
--- folder with FLAC files in it, and the album root above a Disc N folder.
+-- folder with FLAC files in it.
 CREATE TABLE dirs (
   path TEXT PRIMARY KEY,
   has_folder_jpg INTEGER NOT NULL
@@ -61,11 +61,14 @@ CREATE TABLE batches (
 CREATE TABLE changes (
   batch_id INTEGER NOT NULL REFERENCES batches(id),
   seq      INTEGER NOT NULL,          -- undo replays in reverse order
-  kind     TEXT NOT NULL,             -- 'tag' | 'move'
+  kind     TEXT NOT NULL,             -- 'tag' | 'move' | 'cover' | 'art'
   path     TEXT NOT NULL,
   key      TEXT,                      -- tag: key; old/new = JSON value arrays
   old      TEXT,                      -- move: old/new = paths
-  new      TEXT,
+  new      TEXT,                      -- cover: new = SHA-256 of the file created
+                                      -- art: new = SHA-256 of the PICTURE block, old = the block
+                                      --   (a BLOB, in the batch's first row with that hash only),
+                                      --   key = 'block' | 'comment'
   PRIMARY KEY (batch_id, seq)
 );
 

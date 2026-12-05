@@ -4,7 +4,7 @@
 
 {% block content %}
 <h1>History</h1>
-<p>Every tag write and run of moves, newest first. Undo puts back what one changed, unless a file changed since.</p>
+<p>Every tag write, run of moves and run of cover fixes, newest first. Undo puts back what one changed, unless a file changed since.</p>
 
 {% if batches.is_empty() %}
 <p>Nothing written yet.</p>
@@ -20,27 +20,43 @@
     <form method="post" action="/history/{{ batch.id }}/undo"><button type="submit" class="quiet">Undo</button></form>
     {% endif %}
   </div>
-  {% if !batch.tags.is_empty() %}
+  {% if !batch.changes.tags.is_empty() %}
   <details>
-    <summary>{{ batch.tags.len() }} change{{ batch.tags.len()|pluralize }}</summary>
+    <summary>{{ batch.changes.tags.len() }} change{{ batch.changes.tags.len()|pluralize }}</summary>
     <table class="diff">
       <thead><tr><th>File</th><th>Key</th><th>Before</th><th>After</th></tr></thead>
       <tbody>
-        {% for (path, change) in batch.tags %}
+        {% for (path, change) in batch.changes.tags %}
         <tr><td>{{ path }}</td><td>{{ change.key }}</td><td>{{ change.old_text() }}</td><td>{{ change.new_text() }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </details>
   {% endif %}
-  {% if !batch.moves.is_empty() %}
+  {% if !batch.changes.moves.is_empty() %}
   <details>
-    <summary>{{ batch.moves.len() }} move{{ batch.moves.len()|pluralize }}</summary>
+    <summary>{{ batch.changes.moves.len() }} move{{ batch.changes.moves.len()|pluralize }}</summary>
     <table class="diff">
       <thead><tr><th>From</th><th>To</th></tr></thead>
       <tbody>
-        {% for (from, to) in batch.moves %}
+        {% for (from, to) in batch.changes.moves %}
         <tr><td>{{ from }}</td><td>{{ to }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </details>
+  {% endif %}
+  {% if !batch.changes.covers.is_empty() || !batch.changes.art.is_empty() %}
+  <details>
+    <summary>{{ batch.changes.covers.len() + batch.changes.art.len() }} file{{ (batch.changes.covers.len() + batch.changes.art.len())|pluralize }}</summary>
+    <table class="diff">
+      <thead><tr><th>File</th><th>Change</th></tr></thead>
+      <tbody>
+        {% for (path, _) in batch.changes.covers %}
+        <tr><td>{{ path }}</td><td>Created</td></tr>
+        {% endfor %}
+        {% for (path, pictures) in batch.changes.art %}
+        <tr><td>{{ path }}</td><td>{{ pictures }} embedded picture{{ pictures|pluralize }} removed</td></tr>
         {% endfor %}
       </tbody>
     </table>

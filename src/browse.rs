@@ -403,12 +403,8 @@ pub async fn cover(
 
 #[cfg(test)]
 mod tests {
-    use axum::body::Body;
-    use axum::http::Request;
-    use http_body_util::BodyExt;
-
     use super::*;
-    use crate::test_support::{PASSWORD, login_cookie, send, state};
+    use crate::test_support::{PASSWORD, request, state};
 
     /// Three albums: one with a cover, one without, and one multi-disc album
     /// whose cover sits at the album root. File order and tag order disagree on
@@ -443,25 +439,9 @@ mod tests {
         state
     }
 
-    async fn get(state: &AppState, uri: &str) -> (StatusCode, String) {
-        let request = Request::get(uri)
-            .header(header::COOKIE, login_cookie(state))
-            .body(Body::empty())
-            .expect("request is well-formed");
-        let response = send(state, request).await;
-        let status = response.status();
-        let body = response
-            .into_body()
-            .collect()
-            .await
-            .expect("body is in memory")
-            .to_bytes();
-        (status, String::from_utf8_lossy(&body).into_owned())
-    }
-
     #[tokio::test]
     async fn home_shows_each_artist_with_their_covers() {
-        let (status, body) = get(&fixture_state(), "/").await;
+        let (status, body) = request(&fixture_state(), "GET", "/", "").await;
         assert_eq!(status, StatusCode::OK);
         assert!(body.contains("Con-Y &#38; Ebehi Hoho") || body.contains("Con-Y &amp; Ebehi Hoho"));
         assert!(
@@ -487,7 +467,7 @@ mod tests {
 
     #[tokio::test]
     async fn empty_index_says_so() {
-        let (_, body) = get(&state(PASSWORD), "/").await;
+        let (_, body) = request(&state(PASSWORD), "GET", "/", "").await;
         assert!(body.contains("The index is empty"));
         assert!(
             body.contains(r#"<form method="post" action="/scan">"#),
@@ -497,7 +477,7 @@ mod tests {
 
     #[tokio::test]
     async fn search_matches_track_titles() {
-        let (status, body) = get(&fixture_state(), "/?q=udakegos").await;
+        let (status, body) = request(&fixture_state(), "GET", "/?q=udakegos", "").await;
         assert_eq!(status, StatusCode::OK);
         assert!(body.contains("YB Kulapeni"));
         assert!(!body.contains("Iteko ufu Nohavo"));
@@ -505,24 +485,24 @@ mod tests {
 
     #[tokio::test]
     async fn search_treats_wildcards_literally() {
-        let (_, body) = get(&fixture_state(), "/?q=%25").await;
+        let (_, body) = request(&fixture_state(), "GET", "/?q=%25", "").await;
         assert!(body.contains("No albums match"));
     }
 
     #[tokio::test]
     async fn artist_page_lists_albums() {
         let state = fixture_state();
-        let (status, body) = get(&state, "/artist?name=Igevohatu").await;
+        let (status, body) = request(&state, "GET", "/artist?name=Igevohatu", "").await;
         assert_eq!(status, StatusCode::OK);
         assert!(body.contains("YB Kulapeni"));
-        let (status, _) = get(&state, "/artist?name=Nobody").await;
+        let (status, _) = request(&state, "GET", "/artist?name=Nobody", "").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
     async fn album_page_orders_tracks_by_tags() {
         let state = fixture_state();
-        let (status, body) = get(&state, "/albums/1").await;
+        let (status, body) = request(&state, "GET", "/albums/1", "").await;
         assert_eq!(status, StatusCode::OK);
         let zesafe = body.find("Zesafe").expect("Zesafe listed");
         let udakegos = body
@@ -530,21 +510,21 @@ mod tests {
             .expect("Udakegos Ilebube listed");
         assert!(zesafe < udakegos, "track 1 comes before track 2");
         assert!(body.contains("6:23"), "duration formatted as m:ss");
-        let (status, _) = get(&state, "/albums/999").await;
+        let (status, _) = request(&state, "GET", "/albums/999", "").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
     async fn covers_come_from_the_album_folder() {
         let state = fixture_state();
-        let (status, body) = get(&state, "/albums/1/cover").await;
+        let (status, body) = request(&state, "GET", "/albums/1/cover", "").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body.trim(), "yb kulapeni cover");
         // Multi-disc: the tracks sit in Disc N folders, the cover at the root.
-        let (status, body) = get(&state, "/albums/3/cover").await;
+        let (status, body) = request(&state, "GET", "/albums/3/cover", "").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body.trim(), "atuhefuh cover");
-        let (status, _) = get(&state, "/albums/2/cover").await;
+        let (status, _) = request(&state, "GET", "/albums/2/cover", "").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 

@@ -73,8 +73,14 @@ fn sections(conn: &Connection) -> anyhow::Result<Vec<Section>> {
         ),
         section("Malformed dates", "album", malformed_dates(conn)?),
         section("Key spelling variants", "album", key_variants(&albums)),
-        section("Missing folder.jpg", "folder", missing_covers(conn)?),
-        section("Embedded art", "album", embedded_art(conn)?),
+        Section {
+            action: Some(("/covers", "Fix covers")),
+            ..section("Missing folder.jpg", "folder", missing_covers(conn)?)
+        },
+        Section {
+            action: Some(("/covers", "Fix covers")),
+            ..section("Embedded art", "album", embedded_art(conn)?)
+        },
         Section {
             note: Some("Singles keep their paths, so they are not listed."),
             action: Some(("/moves", "Move all to layout")),
@@ -95,6 +101,14 @@ fn sections(conn: &Connection) -> anyhow::Result<Vec<Section>> {
 const ALBUM_COLUMNS: &str = "a.id, a.albumartist, a.album, a.year";
 /// ...and lists albums as the home page does.
 const ALBUM_ORDER: &str = "a.albumartist COLLATE NOCASE, a.year, a.album COLLATE NOCASE, a.id";
+
+/// Every album's id and display name, in page order.
+pub(crate) fn album_names(conn: &Connection) -> anyhow::Result<Vec<(i64, String)>> {
+    let sql = format!("SELECT {ALBUM_COLUMNS} FROM albums a ORDER BY {ALBUM_ORDER}");
+    let mut statement = conn.prepare(&sql).context("prepare the album query")?;
+    let rows = statement.query_map([], album).context("query the albums")?;
+    rows.collect::<Result<_, _>>().context("read an album row")
+}
 
 /// The album id and display name from a row starting with `ALBUM_COLUMNS`.
 fn album(row: &Row) -> rusqlite::Result<(i64, String)> {
@@ -497,15 +511,13 @@ fn embedded_art(conn: &Connection) -> anyhow::Result<Vec<Entry>> {
 
 #[cfg(test)]
 mod tests {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode, header};
-    use http_body_util::BodyExt;
+    use axum::http::StatusCode;
 
     use super::*;
-    use crate::test_support::{PASSWORD, login_cookie, send, state};
+    use crate::test_support::{PASSWORD, empty_index, request, state};
 
     /// One album with each per-album problem, and one multi-disc album with
-    /// clean tags but no `folder.jpg` at its root.
+    /// clean tags but no `folder.jpg` in its disc folder.
     const FIXTURE: &str = "
         INSERT INTO albums VALUES
             (1, 'Omafi Zijapi', 'Ulup Hoke Linipoha', '2017'),
@@ -523,13 +535,11 @@ mod tests {
             (3, 'ALBUMARTIST', 2, 'Ose Matoj'), (3, 'RELEASE DATE', 3, 'November 1981');
         INSERT INTO dirs VALUES
             ('Omafi Zijapi/2017 - Ulup Hoke Linipoha', 1),
-            ('Ose Matoj/1981 - Atuhefuh', 0),
-            ('Ose Matoj/1981 - Atuhefuh/Disc 1', 1);
+            ('Ose Matoj/1981 - Atuhefuh/Disc 1', 0);
     ";
 
     fn fixture() -> db::Db {
-        let db = db::init(Connection::open_in_memory().expect("in-memory DB opens"))
-            .expect("schema applies to an empty DB");
+        let db = empty_index();
         db.lock()
             .expect("fresh lock")
             .execute_batch(FIXTURE)
@@ -567,7 +577,7 @@ mod tests {
         );
         assert_eq!(
             lines(missing_covers(&conn).expect("query runs")),
-            ["Ose Matoj/1981 - Atuhefuh (2): "]
+            ["Ose Matoj/1981 - Atuhefuh/Disc 1 (2): "]
         );
         assert_eq!(
             lines(embedded_art(&conn).expect("query runs")),
@@ -578,13 +588,7 @@ mod tests {
     /// An album of `tracks`, each given as Vorbis (key, value) pairs.
     fn album_of(tracks: &[&[(&str, &str)]]) -> Album {
         let tracks = (tracks.iter().enumerate())
-            .map(|(index, pairs)| {
-                let mut tags = Tags::default();
-                for (key, value) in *pairs {
-                    tags.push(key, (*value).to_owned());
-                }
-                (format!("{index}.flac"), tags)
-            })
+            .map(|(index, pairs)| (format!("{index}.flac"), Tags::from_pairs(pairs)))
             .collect();
         Album {
             id: 1,
@@ -660,8 +664,7 @@ mod tests {
     /// checked by hand against the clips' tags and folders.
     #[test]
     fn problems_in_the_test_data() {
-        let db = db::init(Connection::open_in_memory().expect("in-memory DB opens"))
-            .expect("schema applies to an empty DB");
+        let db = empty_index();
         let library = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata/flac");
         crate::scan::scan(&db, &library, &Default::default())
             .expect("scan succeeds: run git lfs pull first");
@@ -689,19 +692,8 @@ mod tests {
             .expect("fresh lock")
             .execute_batch(FIXTURE)
             .expect("fixture matches the schema");
-        let request = Request::get("/problems")
-            .header(header::COOKIE, login_cookie(&state))
-            .body(Body::empty())
-            .expect("request is well-formed");
-        let response = send(&state, request).await;
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = response
-            .into_body()
-            .collect()
-            .await
-            .expect("body is in memory")
-            .to_bytes();
-        let body = String::from_utf8_lossy(&body);
+        let (status, body) = request(&state, "GET", "/problems", "").await;
+        assert_eq!(status, StatusCode::OK);
         for summary in [
             "Missing fields: 2 albums",
             "Album fields that differ across tracks: 1 album",

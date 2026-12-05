@@ -57,11 +57,11 @@ struct AlbumMoves {
     moves: Vec<Move>,
 }
 
-/// An album that cannot move yet, and why.
-struct Blocked {
-    album_id: i64,
-    name: String,
-    reason: String,
+/// An album a run cannot handle yet, and why. The cover fixes use it too.
+pub(crate) struct Blocked {
+    pub(crate) album_id: i64,
+    pub(crate) name: String,
+    pub(crate) reason: String,
 }
 
 /// Every indexed file: path → (album id, size, mtime).
@@ -80,12 +80,12 @@ fn indexed(conn: &Connection) -> anyhow::Result<Indexed> {
 }
 
 /// The folder holding `path`; "" for the library root.
-fn parent(path: &str) -> &str {
+pub(crate) fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(folder, _)| folder)
 }
 
 /// The last part of `path`: a file or folder name.
-fn name(path: &str) -> &str {
+pub(crate) fn name(path: &str) -> &str {
     path.rsplit_once('/').map_or(path, |(_, name)| name)
 }
 
@@ -470,7 +470,7 @@ fn remove_emptied<'a>(library: &Path, folders: impl IntoIterator<Item = &'a str>
 
 /// Brings the index's albums and folders in line after moves: album ids
 /// follow path order, and the folders needing a cover changed.
-fn refresh(db: &db::Db, library: &Path) -> anyhow::Result<()> {
+pub(crate) fn refresh(db: &db::Db, library: &Path) -> anyhow::Result<()> {
     let mut conn = db::lock(db);
     let tx = conn.transaction().context("begin the index refresh")?;
     scan::rebuild_albums(&tx)?;
@@ -546,12 +546,10 @@ pub(crate) fn undo(
 mod tests {
     use std::path::PathBuf;
 
-    use axum::body::Body;
-    use axum::http::{Request, header};
-    use http_body_util::BodyExt;
-
     use super::*;
-    use crate::test_support::{PASSWORD, SECRET, login_cookie, send};
+    use crate::test_support::{
+        PASSWORD, SECRET, copy_tree, empty_index, request, run_form, scratch, tree,
+    };
 
     fn renames(pairs: &[(&str, &str)]) -> Vec<Move> {
         (pairs.iter())
@@ -560,23 +558,6 @@ mod tests {
                 to: (*to).to_owned(),
             })
             .collect()
-    }
-
-    /// A fresh, empty folder under target/, as tests write nowhere else.
-    fn scratch(test: &str) -> PathBuf {
-        let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("target/tmp/moves")
-            .join(test);
-        if folder.exists() {
-            fs::remove_dir_all(&folder).expect("old test folder is removable");
-        }
-        fs::create_dir_all(&folder).expect("target/ is writable");
-        folder
-    }
-
-    fn empty_index() -> db::Db {
-        db::init(Connection::open_in_memory().expect("in-memory DB opens"))
-            .expect("schema applies to an empty DB")
     }
 
     #[test]
@@ -591,7 +572,7 @@ mod tests {
     #[test]
     fn undo_unwinds_chained_moves() {
         // A run made 02 → 03, then 01 → 02; undo must free 02 first.
-        let library = scratch("chain");
+        let library = scratch("moves", "chain");
         fs::write(library.join("02.flac"), "was 01").expect("writable");
         fs::write(library.join("03.flac"), "was 02").expect("writable");
         let moves = [
@@ -614,98 +595,9 @@ mod tests {
     // Through the routes, on a copy of the test library
     // ==========================================================================
 
-    fn copy_tree(from: &Path, to: &Path) {
-        fs::create_dir_all(to).expect("target/ is writable");
-        for entry in fs::read_dir(from).expect("test data is readable") {
-            let entry = entry.expect("entry is readable");
-            let target = to.join(entry.file_name());
-            if entry.file_type().expect("type is readable").is_dir() {
-                copy_tree(&entry.path(), &target);
-            } else {
-                fs::copy(entry.path(), target).expect("file copies");
-            }
-        }
-    }
-
-    /// Every file under `folder` but NAS litter, as sorted relative paths.
-    fn tree(folder: &Path) -> Vec<String> {
-        fn walk(root: &Path, folder: &Path, files: &mut Vec<String>) {
-            for entry in fs::read_dir(folder).expect("folder is readable") {
-                let entry = entry.expect("entry is readable");
-                if scan::is_litter(&entry.file_name()) {
-                    continue;
-                }
-                if entry.file_type().expect("type is readable").is_dir() {
-                    walk(root, &entry.path(), files);
-                } else {
-                    let path = entry.path();
-                    let relative = path.strip_prefix(root).expect("under the root");
-                    files.push(relative.to_string_lossy().into_owned());
-                }
-            }
-        }
-        let mut files = Vec::new();
-        walk(folder, folder, &mut files);
-        files.sort();
-        files
-    }
-
-    async fn request(
-        state: &AppState,
-        method: &str,
-        uri: &str,
-        form: &str,
-    ) -> (StatusCode, String) {
-        let request = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(header::COOKIE, login_cookie(state))
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .body(Body::from(form.to_owned()))
-            .expect("request is well-formed");
-        let response = send(state, request).await;
-        let status = response.status();
-        let body = response
-            .into_body()
-            .collect()
-            .await
-            .expect("body is in memory");
-        (
-            status,
-            String::from_utf8_lossy(&body.to_bytes()).into_owned(),
-        )
-    }
-
-    /// The run form a preview page holds, as a form body: its `file` inputs,
-    /// with the page's character references decoded and the values encoded.
-    fn run_form(page: &str) -> String {
-        let mut fields = Vec::new();
-        for part in page.split(r#"name="file" value=""#).skip(1) {
-            let html = &part[..part.find('"').expect("value is quoted")];
-            let mut value = String::new();
-            let mut rest = html;
-            while let Some(at) = rest.find("&#") {
-                value.push_str(&rest[..at]);
-                let end = rest[at..].find(';').expect("reference ends") + at;
-                let code = rest[at + 2..end].parse().expect("decimal reference");
-                value.push(char::from_u32(code).expect("valid character"));
-                rest = &rest[end + 1..];
-            }
-            value.push_str(rest);
-            let encoded: String = (value.bytes())
-                .map(|byte| match byte {
-                    b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' => (byte as char).to_string(),
-                    _ => format!("%{byte:02X}"),
-                })
-                .collect();
-            fields.push(format!("file={encoded}"));
-        }
-        fields.join("&")
-    }
-
     #[tokio::test]
     async fn albums_are_previewed_moved_and_moved_back() {
-        let library = scratch("routes").join("library");
+        let library = scratch("moves", "routes").join("library");
         copy_tree(
             &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata/flac"),
             &library,

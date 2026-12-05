@@ -1,10 +1,18 @@
-//! The undo journal: every tag write and file move, recorded before it
-//! happens, listed on the History page and undone from there.
+//! The undo journal: every tag write, file move and cover fix, recorded
+//! before it happens, listed on the History page and undone from there.
 //!
-//! A batch is one write or one run of moves. Its changes are rows of
-//! `changes`, of kind `tag` (a key's old and new values, as JSON arrays) or
-//! `move` (a file's old and new path). Undo replays them backwards, after
-//! checking that every file still holds what the batch left.
+//! A batch is one write, one run of moves or one run of cover fixes. Its
+//! changes are rows of `changes`, of kind:
+//!
+//! - `tag`: a key's old and new values, as JSON arrays;
+//! - `move`: a file's old and new path;
+//! - `cover`: a `folder.jpg` created, with the SHA-256 of its bytes as new;
+//! - `art`: a picture removed from a file, with the SHA-256 of its FLAC
+//!   PICTURE block as new, and as key where it was: `block` or `comment`. The
+//!   block itself is old, in the first row of the batch with its hash only.
+//!
+//! Undo replays them backwards, after checking that every file still holds
+//! what the batch left.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,7 +27,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::edit::{self, KeyChange};
 use crate::scan::{self, OnDisk};
-use crate::{AppError, AppState, Notice, auth, count, db, moves, notice, page};
+use crate::{AppError, AppState, Notice, auth, count, covers, db, moves, notice, page};
 
 // ==============================================================================
 // Guards shared by every write
@@ -125,8 +133,7 @@ struct Batch {
     when: String,
     summary: String,
     undone: bool,
-    tags: Vec<(String, KeyChange)>,
-    moves: Vec<(String, String)>,
+    changes: Changes,
 }
 
 #[derive(Template)]
@@ -135,14 +142,25 @@ struct HistoryPage {
     batches: Vec<Batch>,
 }
 
-/// A batch's tag changes as (path, change) and moves as (from, to), each in
-/// the order they were made.
-type Changes = (Vec<(String, KeyChange)>, Vec<(String, String)>);
+/// A batch's changes, each list in the order they were made.
+#[derive(Default)]
+struct Changes {
+    /// (path, change)
+    tags: Vec<(String, KeyChange)>,
+    /// (from, to)
+    moves: Vec<(String, String)>,
+    /// (path, SHA-256 of the bytes written)
+    covers: Vec<(String, String)>,
+    /// (path, pictures removed); `covers::undo` reads the pictures themselves.
+    art: Vec<(String, usize)>,
+}
 
 fn batch_changes(conn: &Connection, batch: i64) -> anyhow::Result<Changes> {
+    // Not the pictures: the History page lists them, and they weigh.
     let mut statement = conn
         .prepare_cached(
-            "SELECT kind, path, key, old, new FROM changes WHERE batch_id = ?1 ORDER BY seq",
+            "SELECT kind, path, key, iif(kind = 'art', NULL, old), new
+             FROM changes WHERE batch_id = ?1 ORDER BY seq",
         )
         .context("prepare the change query")?;
     let rows = statement
@@ -151,29 +169,36 @@ fn batch_changes(conn: &Connection, batch: i64) -> anyhow::Result<Changes> {
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
+                row.get::<_, Option<String>>(3)?,
+                row.get::<_, Option<String>>(4)?,
             ))
         })
         .context("query the changes")?;
-    let (mut tags, mut moves) = (Vec::new(), Vec::new());
+    let mut changes = Changes::default();
     for row in rows {
         let (kind, path, key, old, new) = row.context("read a change row")?;
-        if kind == "move" {
-            moves.push((old, new));
-        } else {
-            let change = KeyChange {
-                key: key.unwrap_or_default(),
-                old: serde_json::from_str(&old).context("decode old values")?,
-                new: serde_json::from_str(&new).context("decode new values")?,
-            };
-            tags.push((path, change));
+        let (old, new) = (old.unwrap_or_default(), new.unwrap_or_default());
+        match kind.as_str() {
+            "move" => changes.moves.push((old, new)),
+            "cover" => changes.covers.push((path, new)),
+            "art" => match changes.art.last_mut() {
+                Some((last, pictures)) if *last == path => *pictures += 1,
+                _ => changes.art.push((path, 1)),
+            },
+            _ => {
+                let change = KeyChange {
+                    key: key.unwrap_or_default(),
+                    old: serde_json::from_str(&old).context("decode old values")?,
+                    new: serde_json::from_str(&new).context("decode new values")?,
+                };
+                changes.tags.push((path, change));
+            }
         }
     }
-    Ok((tags, moves))
+    Ok(changes)
 }
 
-/// Every write and run of moves, newest first, each with its Undo button.
+/// Every batch, newest first, each with its Undo button.
 pub async fn history(State(state): State<AppState>) -> Result<Response, AppError> {
     let batches = db::run(&state.db, |conn| {
         // shortcut: the last 100 batches only; page through older ones if
@@ -193,14 +218,13 @@ pub async fn history(State(state): State<AppState>) -> Result<Response, AppError
         let mut batches = Vec::new();
         for row in rows {
             let (id, when, summary, undone) = row.context("read a batch row")?;
-            let (tags, moves) = batch_changes(conn, id)?;
+            let changes = batch_changes(conn, id)?;
             batches.push(Batch {
                 id,
                 when,
                 summary,
                 undone,
-                tags,
-                moves,
+                changes,
             });
         }
         Ok(batches)
@@ -247,12 +271,14 @@ pub async fn undo(
             return Ok(notice(StatusCode::OK, "Already undone", vec![summary]));
         }
 
-        // A batch holds tag changes or moves, never both.
-        let (tags, moves) = batch_changes(&db::lock(&db), batch)?;
-        let outcome = if moves.is_empty() {
-            edit::undo_tags(&db, &library, &tags)?
+        // A batch holds one kind of change: tags, moves, or covers and art.
+        let changes = batch_changes(&db::lock(&db), batch)?;
+        let outcome = if !changes.moves.is_empty() {
+            moves::undo(&db, &library, &changes.moves)?
+        } else if !changes.covers.is_empty() || !changes.art.is_empty() {
+            covers::undo(&db, &library, batch, &changes.covers)?
         } else {
-            moves::undo(&db, &library, &moves)?
+            edit::undo_tags(&db, &library, &changes.tags)?
         };
         let (status, title, lines) = match outcome {
             Undone::Conflicts(conflicts) => {
