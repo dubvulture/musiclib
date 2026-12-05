@@ -1,6 +1,5 @@
 -- Schema of /data/index.db (docs/PLAN.md 4.10).
 --
--- Shared by the app and by testdata/make_index.py, so the two cannot drift.
 -- The app sets journal_mode=WAL and foreign_keys=ON when it opens the DB;
 -- those are connection settings, not part of the schema.
 

@@ -47,7 +47,7 @@ Constraints for now:
 | Transcode | FLAC decoder (`flac -dc` or `ffmpeg`, picked at step 9 by measured memory) piped into `fdkaac`. |
 | UI | English. |
 | Repo | Local git, test data in Git LFS. Ignored: `data/`, `target/`, `.scratch/`, `testdata-albums.txt`. |
-| Dev only | Python + `mutagen` via `uv`, for test data and a temporary index (until step 5). Caches go to `.scratch/`. |
+| Dev only | Python + `mutagen` via `uv`, for test data. Caches go to `.scratch/`. |
 
 Rejected:
 - Python and Go: measured 52–76 MB and 39 MB RSS, vs 11 MB for Rust.
@@ -212,12 +212,12 @@ Each step ends with its tests passing.
 
 1. **Scaffold.**
    - `git init`, Cargo workspace, `.gitignore`, vendored `htmx`.
-   - `schema.sql` (4.10), shared by the app and `make_index.py`.
-   - Generate the test data and the temporary index (section 6).
+   - `src/schema.sql` (4.10).
+   - Generate the test data (section 6).
 2. **Login + page layout:** signed-cookie login (4.9), base template, htmx wiring.
-3. **Browser:** artists → albums → tracks, `folder.jpg` art, search/filter. Runs on the temporary index from `make_index.py`.
+3. **Browser:** artists → albums → tracks, `folder.jpg` art, search/filter.
 4. **TagLib wrapper, FLAC part + field mapping** (Vorbis ⇄ canonical). The fidelity gate must pass. **Review stop.**
-5. **Scanner:** replaces `make_index.py`, which is then deleted. Incremental by size/mtime. Albums are grouped by tags (4.10), not by directory.
+5. **Scanner:** incremental by size/mtime. Albums are grouped by tags (4.10), not by directory.
 6. **Problems view.** It lists:
    - missing albumartist, disc or track totals;
    - album fields that differ across tracks;
@@ -257,8 +257,6 @@ Each step ends with its tests passing.
 4. A JSON manifest of every (file, key, value) is written. It is the fidelity-gate oracle.
 
 So the test data holds no music and no real names, and is committed, through Git LFS. The album list and the seed of the made-up words stay in `testdata-albums.txt`, which is never committed: it names the real albums.
-
-`testdata/make_index.py` (dev only, until the scanner lands at step 5) reads `./testdata/flac` with `mutagen` and fills a temporary `./data/index.db` from `schema.sql`, including album grouping (4.10). It lets the browser (step 3) run before the TagLib wrapper exists.
 
 Albums, each modelled on a real one for the case it covers:
 - multi-disc;
