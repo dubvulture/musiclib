@@ -487,6 +487,10 @@ mod tests {
     async fn empty_index_says_so() {
         let (_, body) = get(&state(PASSWORD), "/").await;
         assert!(body.contains("The index is empty"));
+        assert!(
+            body.contains(r#"<form method="post" action="/scan">"#),
+            "{body}"
+        );
     }
 
     #[tokio::test]

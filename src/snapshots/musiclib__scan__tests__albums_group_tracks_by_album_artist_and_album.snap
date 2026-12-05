@@ -1,0 +1,17 @@
+---
+source: src/scan.rs
+expression: "albums.join(\"\\n\")"
+---
+1: Mujikuv Veturoj / 2016 / Bino Ms Hufahuj (22 tracks)
+2: Con-Y & Ebehi Hoho / 2011 / Iteko ufu Nohavo (16 tracks)
+3: Ebehi Hoho & Uhe Etin / 2018 / Ogeb Efo Ropije (7 tracks)
+4: Edu Ori Lizav Gisiron / 2006 / Asecepo Sozojazi (28 tracks)
+5: Emez T'Ijolinuj / 1999 / V'Pobes Epimakaj (23 tracks)
+6: Igevohatu / 1997 / YB Kulapeni (12 tracks)
+7: Lisobu / 2009 / Mozu / Gelo Ofe (2 tracks)
+8: Lisobu / 2011 / Iha / Dehula (2 tracks)
+9: Lisobu / 2011 / Ijufes Ojof (3 tracks)
+10: Lisobu / 2012 / Onalifu TB (3 tracks)
+11: Omafi Zijapi / 2017 / Ulup Hoke Linipoha (12 tracks)
+12: Orubud Ebalu / 2017 / Dececuluz (14 tracks)
+13: Ose Matoj / 1981 / Atuhefuh (18 tracks)

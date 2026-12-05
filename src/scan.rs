@@ -477,3 +477,275 @@ pub async fn rescan(State(state): State<AppState>) -> Redirect {
     Redirect::to("/scan")
 }
 
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::time::{Duration, SystemTime};
+
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode, header};
+    use http_body_util::BodyExt;
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::test_support::{PASSWORD, login_cookie, send, state};
+
+    // The clips are in Git LFS. Without them (no `git lfs pull`) these tests
+    // fail rather than skip: a skip would pass unchecked.
+    fn testdata() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata")
+    }
+
+    fn manifest() -> Vec<Value> {
+        let manifest = std::fs::read_to_string(testdata().join("manifest.json"))
+            .expect("testdata/manifest.json is in the checkout");
+        serde_json::from_str(&manifest).expect("manifest.json is a JSON array")
+    }
+
+    fn clip_path(clip: &Value) -> &str {
+        clip["path"].as_str().expect("manifest paths are strings")
+    }
+
+    fn empty_index() -> db::Db {
+        db::init(Connection::open_in_memory().expect("in-memory DB opens"))
+            .expect("schema applies to an empty DB")
+    }
+
+    fn scan_into(db: &db::Db, library: &Path) -> Summary {
+        scan(db, library, &Progress::default()).expect("scan succeeds")
+    }
+
+    /// The index holds every clip with the tags, audio info and picture count
+    /// mutagen recorded: what `read_flac` returns, stored without loss.
+    #[test]
+    fn index_holds_what_the_manifest_lists() {
+        let db = empty_index();
+        let summary = scan_into(&db, &testdata().join("flac"));
+        let manifest = manifest();
+        assert_eq!(summary.added, manifest.len());
+        assert!(summary.unreadable.is_empty(), "{:?}", summary.unreadable);
+
+        let conn = lock(&db);
+        let mut problems = Vec::new();
+        for clip in &manifest {
+            let path = clip_path(clip);
+            let (file_id, got): (i64, Value) = conn
+                .query_row(
+                    "SELECT id, lower(hex(audio_md5)), sample_rate, bits, channels, pictures
+                     FROM files WHERE path = ?1",
+                    [path],
+                    |row| {
+                        Ok((
+                            row.get(0)?,
+                            json!({
+                                "audio_md5": row.get::<_, String>(1)?,
+                                "sample_rate": row.get::<_, i64>(2)?,
+                                "bits": row.get::<_, i64>(3)?,
+                                "channels": row.get::<_, i64>(4)?,
+                                "pictures": row.get::<_, i64>(5)?,
+                            }),
+                        ))
+                    },
+                )
+                .unwrap_or_else(|err| panic!("{path} is indexed: {err}"));
+            let pictures = clip["pictures"].as_array().expect("pictures are arrays");
+            let want = json!({
+                "audio_md5": clip["audio_md5"],
+                "sample_rate": clip["sample_rate"],
+                "bits": clip["bits"],
+                "channels": clip["channels"],
+                "pictures": pictures.len(),
+            });
+            if got != want {
+                problems.push(format!("{path}: want {want}, got {got}"));
+            }
+
+            // Tags grouped by key, values in their stored order, against the
+            // manifest's (key, value) pairs grouped the same way.
+            let mut got_tags: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            let mut rows = conn
+                .prepare_cached("SELECT key, value FROM tags WHERE file_id = ?1 ORDER BY pos")
+                .expect("tag query prepares");
+            let rows = rows
+                .query_map([file_id], |row| Ok((row.get(0)?, row.get(1)?)))
+                .expect("tag query runs");
+            for row in rows {
+                let (key, value) = row.expect("tag row reads");
+                got_tags.entry(key).or_default().push(value);
+            }
+            let mut want_tags: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            for pair in clip["tags"].as_array().expect("tags are arrays") {
+                let key = pair[0].as_str().expect("keys are strings").to_uppercase();
+                let value = pair[1].as_str().expect("values are strings").to_owned();
+                want_tags.entry(key).or_default().push(value);
+            }
+            if got_tags != want_tags {
+                problems.push(format!("{path}: tags differ"));
+            }
+        }
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+
+    /// The albums, with their ids, as album artist / year / album and track
+    /// count. The first snapshot matched the grouping of the Python indexer
+    /// this scanner replaces.
+    #[test]
+    fn albums_group_tracks_by_album_artist_and_album() {
+        let db = empty_index();
+        scan_into(&db, &testdata().join("flac"));
+        let conn = lock(&db);
+        let orphans: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM files WHERE album_id IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .expect("count runs");
+        assert_eq!(orphans, 0, "every file belongs to an album");
+
+        let mut albums = conn
+            .prepare(
+                "SELECT a.id, a.albumartist, a.album, a.year, count(*) FROM albums a
+                 JOIN files f ON f.album_id = a.id GROUP BY a.id ORDER BY a.id",
+            )
+            .expect("album query prepares");
+        let albums: Vec<String> = albums
+            .query_map([], |row| {
+                let text = |index| {
+                    row.get::<_, Option<String>>(index)
+                        .map(|v| v.unwrap_or("-".into()))
+                };
+                Ok(format!(
+                    "{}: {} / {} / {} ({} tracks)",
+                    row.get::<_, i64>(0)?,
+                    text(1)?,
+                    text(3)?,
+                    text(2)?,
+                    row.get::<_, i64>(4)?,
+                ))
+            })
+            .expect("album query runs")
+            .collect::<Result<_, _>>()
+            .expect("album rows read");
+        insta::assert_snapshot!(albums.join("\n"));
+    }
+
+    /// The folders checked for a folder.jpg: those holding tracks, and the
+    /// album root above disc folders, but no artist folder.
+    #[test]
+    fn dirs_are_album_and_disc_folders() {
+        let db = empty_index();
+        scan_into(&db, &testdata().join("flac"));
+        let conn = lock(&db);
+        let mut dirs = conn
+            .prepare("SELECT path, has_folder_jpg FROM dirs ORDER BY path")
+            .expect("folder query prepares");
+        let dirs: Vec<String> = dirs
+            .query_map([], |row| {
+                let cover = if row.get(1)? { "" } else { " (no folder.jpg)" };
+                Ok(format!("{}{cover}", row.get::<_, String>(0)?))
+            })
+            .expect("folder query runs")
+            .collect::<Result<_, _>>()
+            .expect("folder rows read");
+        insta::assert_snapshot!(dirs.join("\n"));
+    }
+
+    #[test]
+    fn rescans_read_only_what_changed() {
+        // Three clips, plus NAS metadata the scan must skip although it holds
+        // `.flac` names. Built under target/, as tests write nothing elsewhere.
+        let library = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/tmp/rescans");
+        if library.exists() {
+            std::fs::remove_dir_all(&library).expect("old test library is removable");
+        }
+        let manifest = manifest();
+        let clips: Vec<&str> = manifest.iter().take(3).map(clip_path).collect();
+        for clip in &clips {
+            let copy = library.join(clip);
+            std::fs::create_dir_all(copy.parent().expect("clips sit in folders"))
+                .expect("test library is writable");
+            std::fs::copy(testdata().join("flac").join(clip), &copy).expect("clip is readable");
+        }
+        std::fs::create_dir_all(library.join("@eaDir/01 - Mozu.flac")).expect("writable");
+        std::fs::write(library.join("@eaDir/thumb.flac"), "not audio").expect("writable");
+        std::fs::write(library.join(".hidden.flac"), "not audio").expect("writable");
+
+        let db = empty_index();
+        let first = scan_into(&db, &library);
+        assert_eq!((first.added, first.changed, first.removed), (3, 0, 0));
+        // Listed, the fake FLACs under @eaDir and .hidden.flac would be unreadable.
+        assert!(first.unreadable.is_empty(), "{:?}", first.unreadable);
+
+        let second = scan_into(&db, &library);
+        assert_eq!((second.added, second.changed, second.removed), (0, 0, 0));
+
+        // One file edited (a new modification time is enough), one deleted,
+        // and one that only looks like a FLAC.
+        let id_of = |path: &str| -> i64 {
+            lock(&db)
+                .query_row("SELECT id FROM files WHERE path = ?1", [path], |row| {
+                    row.get(0)
+                })
+                .expect("file is indexed")
+        };
+        let edited_id = id_of(clips[0]);
+        std::fs::File::options()
+            .write(true)
+            .open(library.join(clips[0]))
+            .expect("clip copy is writable")
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000))
+            .expect("modification time is settable");
+        std::fs::remove_file(library.join(clips[1])).expect("clip copy is removable");
+        std::fs::write(library.join("broken.flac"), "not audio").expect("writable");
+
+        let third = scan_into(&db, &library);
+        assert_eq!((third.added, third.changed, third.removed), (0, 1, 1));
+        let unreadable: Vec<&str> = third
+            .unreadable
+            .iter()
+            .map(|(path, _)| path.as_str())
+            .collect();
+        assert_eq!(unreadable, ["broken.flac"]);
+        assert_eq!(id_of(clips[0]), edited_id, "an edited file keeps its id");
+        let files: i64 = lock(&db)
+            .query_row("SELECT count(*) FROM files", [], |row| row.get(0))
+            .expect("count runs");
+        assert_eq!(files, 2);
+    }
+
+    #[tokio::test]
+    async fn rescan_runs_in_the_background_and_reports_on_the_scan_page() {
+        let state = state(PASSWORD);
+        let request = |method: &str| {
+            Request::builder()
+                .method(method)
+                .uri("/scan")
+                .header(header::COOKIE, login_cookie(&state))
+                .body(Body::empty())
+                .expect("request is well-formed")
+        };
+        let response = send(&state, request("POST")).await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(response.headers()[header::LOCATION], "/scan");
+
+        // The fixture library has folders but no FLAC files: the scan ends at once.
+        while matches!(*lock(&state.scan), ScanState::Running { .. }) {
+            tokio::task::yield_now().await;
+        }
+        let response = send(&state, request("GET")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body is in memory")
+            .to_bytes();
+        let body = String::from_utf8_lossy(&body);
+        assert!(body.contains("Last scan: 0 new"), "{body}");
+        assert!(
+            !body.contains("hx-trigger"),
+            "a finished scan stops the polling"
+        );
+    }
+}
