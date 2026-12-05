@@ -12,9 +12,11 @@
 //! `ORIGINALYEAR` (a field of its own in Picard) and `WRITER`.
 //!
 //! When a file holds a field under more than one of its keys, the written
-//! key wins, then the aliases in table order: see `CanonicalField::first_value`.
+//! key wins, then the aliases in table order: see `Tags::values`.
 //!
 //! TODO: add each field's MP4 atom along with the MP4 part of the TagLib wrapper.
+
+use std::collections::HashMap;
 
 /// One canonical field.
 pub struct CanonicalField {
@@ -35,12 +37,6 @@ impl CanonicalField {
     /// Every key that holds this field: the written key, then the aliases.
     pub fn keys(&self) -> impl Iterator<Item = &'static str> {
         std::iter::once(self.key).chain(self.aliases.iter().copied())
-    }
-
-    /// The field's value in one file, given a lookup of the first value under
-    /// each key: the first of its keys that has a value wins.
-    pub fn first_value<'a>(&self, first_of: impl Fn(&str) -> Option<&'a str>) -> Option<&'a str> {
-        self.keys().find_map(first_of)
     }
 }
 
@@ -170,6 +166,39 @@ pub const FIELDS: &[CanonicalField] = &[
     ),
 ];
 
+/// One file's Vorbis comments, read through the canonical fields.
+#[derive(Default)]
+pub struct Tags(HashMap<String, Vec<String>>);
+
+impl Tags {
+    /// Adds a value under `key`, after the values already there.
+    pub fn push(&mut self, key: &str, value: String) {
+        self.0
+            .entry(key.to_ascii_uppercase())
+            .or_default()
+            .push(value);
+    }
+
+    /// The values of `field`: those under the first of its keys that has any.
+    pub fn values(&self, field: &CanonicalField) -> &[String] {
+        (field.keys())
+            .find_map(|key| self.0.get(key))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    pub fn first(&self, field: &CanonicalField) -> Option<&str> {
+        self.values(field).first().map(String::as_str)
+    }
+
+    /// Each key of `field` that has values, with them, in key order: the
+    /// first is the one `values` reads.
+    pub fn by_key(&self, field: &CanonicalField) -> Vec<(&'static str, &[String])> {
+        (field.keys())
+            .filter_map(|key| Some((key, self.0.get(key)?.as_slice())))
+            .collect()
+    }
+}
+
 /// The canonical field called `name`.
 ///
 /// # Panics
@@ -184,7 +213,7 @@ pub fn named(name: &str) -> &'static CanonicalField {
 
 /// The field a Vorbis comment key holds, or `None` for an extra. Keys compare
 /// case-insensitively, as the Vorbis spec defines them.
-// TODO: drop the allow once the problems view reports key spelling variants.
+// TODO: drop the allow once the tag editor sorts keys into fields and extras.
 #[allow(dead_code)]
 pub fn field_for_key(key: &str) -> Option<&'static CanonicalField> {
     FIELDS

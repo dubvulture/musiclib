@@ -1,0 +1,85 @@
+---
+source: src/problems.rs
+expression: text
+---
+Missing fields (8)
+  Edu Ori Lizav Gisiron – Asecepo Sozojazi (2006)
+    ALBUMARTIST missing in 28 of 28 tracks
+  Emez T'Ijolinuj – V'Pobes Epimakaj (1999)
+    ALBUMARTIST missing in 23 of 23 tracks
+  Igevohatu – YB Kulapeni (1997)
+    DISCNUMBER missing or 0 in 12 of 12 tracks
+    DISCTOTAL missing or 0 in 12 of 12 tracks
+  Lisobu – Mozu / Gelo Ofe (2009)
+    DISCTOTAL missing or 0 in 2 of 2 tracks
+  Lisobu – Iha / Dehula (2011)
+    TRACKTOTAL missing or 0 in 2 of 2 tracks
+    DISCTOTAL missing or 0 in 2 of 2 tracks
+  Lisobu – Ijufes Ojof (2011)
+    TRACKTOTAL missing or 0 in 3 of 3 tracks
+    DISCTOTAL missing or 0 in 3 of 3 tracks
+  Mujikuv Veturoj – Bino Ms Hufahuj (2016)
+    DISCNUMBER missing or 0 in 22 of 22 tracks
+    DISCTOTAL missing or 0 in 22 of 22 tracks
+  Orubud Ebalu – Dececuluz (2017)
+    TRACKTOTAL missing or 0 in 14 of 14 tracks
+    DISCNUMBER missing or 0 in 14 of 14 tracks
+    DISCTOTAL missing or 0 in 14 of 14 tracks
+Album fields that differ across tracks (2)
+  Emez T'Ijolinuj – V'Pobes Epimakaj (1999)
+    CATALOGNUMBER differs: "34697-5" in 12 tracks, "788422590736" in 11 tracks
+  Orubud Ebalu – Dececuluz (2017)
+    DATE differs: "2017\r2017" in 12 tracks, "2017" in 2 tracks
+Malformed dates (1)
+  Orubud Ebalu – Dececuluz (2017)
+    DATE "2017\r2017" in 12 tracks
+Key spelling variants (6)
+  Ebehi Hoho & Uhe Etin – Ogeb Efo Ropije (2018)
+    MUSICBRAINZ ALBUM ARTIST ID instead of MUSICBRAINZ_ALBUMARTISTID in 7 tracks
+    MUSICBRAINZ ALBUM ID instead of MUSICBRAINZ_ALBUMID in 7 tracks
+    MUSICBRAINZ ALBUM TYPE instead of RELEASETYPE in 7 tracks
+    MUSICBRAINZ ARTIST ID instead of MUSICBRAINZ_ARTISTID in 7 tracks
+    MUSICBRAINZ RELEASE GROUP ID instead of MUSICBRAINZ_RELEASEGROUPID in 7 tracks
+    MUSICBRAINZ RELEASE TRACK ID instead of MUSICBRAINZ_RELEASETRACKID in 7 tracks
+    MUSICBRAINZ TRACK ID instead of MUSICBRAINZ_TRACKID in 7 tracks
+    MUSICBRAINZ WORK ID instead of MUSICBRAINZ_WORKID in 7 tracks
+    ORGANIZATION instead of LABEL in 7 tracks
+  Emez T'Ijolinuj – V'Pobes Epimakaj (1999)
+    LABELNO instead of CATALOGNUMBER in 23 tracks
+  Lisobu – Ijufes Ojof (2011)
+    PUBLISHER instead of LABEL in 3 tracks
+  Lisobu – Onalifu TB (2012)
+    PUBLISHER instead of LABEL in 3 tracks
+  Orubud Ebalu – Dececuluz (2017)
+    ORGANIZATION instead of LABEL in 14 tracks
+  Ose Matoj – Atuhefuh (1981)
+    BAND instead of ALBUMARTIST in 18 tracks
+Missing folder.jpg (4)
+  Ebehi Hoho/2018 - Ogeb Efo Ropije
+  Edu Ori Lizav Gisiron/2006 - Asecepo Sozojazi
+  Emez T'Ijolinuj/1999 - V’Pobes epimakaj
+  Ose Matoj/1981 - Atuhefuh
+Embedded art (1)
+  Ebehi Hoho & Uhe Etin – Ogeb Efo Ropije (2018)
+    7 of 7 tracks
+Paths that differ from the layout (10)
+  Con-Y & Ebehi Hoho – Iteko ufu Nohavo (2011)
+    16 of 16 tracks elsewhere, e.g. Ebehi Hoho/2011 - Iteko ufu Nohavo/01 - Gs Uhehas un ufu Ekuv (sz. Rofop Uviko & Ufu-Ilone).flac should be Con-Y & Ebehi Hoho/2011 - Iteko ufu Nohavo/01 - Gs Uhehas un ufu Ekuv (sz. Rofop Uviko & Ufu-Ilone).flac
+  Ebehi Hoho & Uhe Etin – Ogeb Efo Ropije (2018)
+    7 of 7 tracks elsewhere, e.g. Ebehi Hoho/2018 - Ogeb Efo Ropije/01 - Ebod ufu Ulup (sz. Julic W).flac should be Ebehi Hoho & Uhe Etin/2018 - Ogeb Efo Ropije/01 - Ebod ufu Ulup (sz. Julic W).flac
+  Edu Ori Lizav Gisiron – Asecepo Sozojazi (2006)
+    no layout yet: no ALBUMARTIST
+  Emez T'Ijolinuj – V'Pobes Epimakaj (1999)
+    no layout yet: no ALBUMARTIST
+  Lisobu – Mozu / Gelo Ofe (2009)
+    2 of 2 tracks elsewhere, e.g. Lisobu/Notehon & LIh/2009 - Mozu - Gelo Ofe/01 - Mozu.flac should be Lisobu/2009 - Mozu - Gelo Ofe/01 - Mozu.flac
+  Lisobu – Iha / Dehula (2011)
+    2 of 2 tracks elsewhere, e.g. Lisobu/Notehon & LIh/2011 - Iha - Dehula/01 - Iha.flac should be Lisobu/2011 - Iha - Dehula/01 - Iha.flac
+  Lisobu – Ijufes Ojof (2011)
+    no layout yet: no DISCTOTAL, and not every track is on disc 1
+  Lisobu – Onalifu TB (2012)
+    3 of 3 tracks elsewhere, e.g. Lisobu/Notehon & LIh/2012 - Onalifu TB/01 - Onalifu.flac should be Lisobu/2012 - Onalifu TB/01 - Onalifu.flac
+  Mujikuv Veturoj – Bino Ms Hufahuj (2016)
+    22 of 22 tracks elsewhere, e.g. Bino ms Hufahuj/2016 - Bino Ms Hufahuj/01 - De Tur lb Lut.flac should be Mujikuv Veturoj/2016 - Bino Ms Hufahuj/01 - De Tur lb Lut.flac
+  Orubud Ebalu – Dececuluz (2017)
+    no layout yet: DATE "2017\r2017" is not a date

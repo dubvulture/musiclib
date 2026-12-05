@@ -43,7 +43,7 @@
   <p>The last scan failed and left the index as it was: {{ error }}</p>
   {% endmatch %}
   {% if !running() %}
-  <form method="post" action="/scan"><button type="submit" class="rescan">Rescan</button></form>
+  <form method="post" action="/scan"><button type="submit" class="quiet">Rescan</button></form>
   {% endif %}
 </section>
 {% endblock %}

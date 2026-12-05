@@ -16,7 +16,7 @@ use axum::extract::State;
 use axum::response::{Redirect, Response};
 use rusqlite::{Connection, params};
 
-use crate::fields::{self, CanonicalField};
+use crate::fields::{self, CanonicalField, Tags};
 use crate::{AppError, AppState, browse, db, page};
 
 // ==============================================================================
@@ -107,7 +107,7 @@ struct Listing {
     unreadable: Vec<(String, String)>,
 }
 
-fn scan(db: &db::Db, library: &Path, progress: &Progress) -> anyhow::Result<Summary> {
+pub(crate) fn scan(db: &db::Db, library: &Path, progress: &Progress) -> anyhow::Result<Summary> {
     let started = Instant::now();
 
     // First, what the index holds now. The lock is released before the slow
@@ -344,7 +344,7 @@ fn rebuild_albums(tx: &Connection) -> anyhow::Result<()> {
     let originaldate = fields::named("originaldate");
     let date = fields::named("date");
 
-    // The first value of every key these fields use, per file, in path order.
+    // Every value of the keys these fields use, per file, in path order.
     let keys: Vec<&str> = [albumartist, artist, album, originaldate, date]
         .iter()
         .flat_map(|field| field.keys())
@@ -366,15 +366,15 @@ fn rebuild_albums(tx: &Connection) -> anyhow::Result<()> {
             ))
         })
         .context("query the album keys")?;
-    let mut files: Vec<(i64, HashMap<String, String>)> = Vec::new();
+    let mut files: Vec<(i64, Tags)> = Vec::new();
     for row in rows {
         let (file_id, key, value) = row.context("read the album keys")?;
         if files.last().is_none_or(|(last, _)| *last != file_id) {
-            files.push((file_id, HashMap::new()));
+            files.push((file_id, Tags::default()));
         }
         if let (Some(key), Some(value)) = (key, value) {
-            let (_, first) = files.last_mut().expect("pushed above");
-            first.entry(key).or_insert(value);
+            let (_, tags) = files.last_mut().expect("pushed above");
+            tags.push(&key, value);
         }
     }
 
@@ -384,9 +384,8 @@ fn rebuild_albums(tx: &Connection) -> anyhow::Result<()> {
         .context("clear the albums")?;
     let mut albums: HashMap<AlbumKey, (i64, Option<String>)> = HashMap::new();
     let mut album_of_file = Vec::with_capacity(files.len());
-    for (file_id, first) in &files {
-        let value =
-            |field: &CanonicalField| field.first_value(|key| first.get(key).map(String::as_str));
+    for (file_id, tags) in &files {
+        let value = |field: &CanonicalField| tags.first(field);
         let key = (
             value(albumartist)
                 .or_else(|| value(artist))

@@ -20,7 +20,8 @@ nav [type="submit"] {
   margin-bottom: 0;
 }
 
-/* The home page's search box, taking the free width, with Rescan on its right. */
+/* The home page's search box, taking the free width, with Problems and Rescan
+   on its right. */
 .toolbar {
   display: flex;
   gap: 1rem;
@@ -31,11 +32,12 @@ nav [type="submit"] {
   flex: 1;
 }
 
-/* Rescan, on the home and scan pages: an outline button sized to its label.
-   Pico makes submit buttons filled and full width, too heavy for an action
-   used now and then. Hovering fills it, as Pico does for every button. The
-   element in the selector matches the specificity of Pico's button[type=submit]. */
-button.rescan {
+/* Problems and Rescan: outline buttons sized to their label. Pico makes submit
+   buttons filled and full width, too heavy for actions used now and then.
+   Hovering fills them, as Pico does for every button. The element in each
+   selector matches the specificity of Pico's button[type=submit]. */
+button.quiet,
+a.quiet {
   --pico-background-color: transparent;
   --pico-color: var(--pico-primary);
   width: auto;

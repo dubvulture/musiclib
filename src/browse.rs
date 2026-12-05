@@ -75,7 +75,7 @@ fn album_cards(
     Ok(cards)
 }
 
-fn artist_label(name: Option<&str>) -> &str {
+pub fn artist_label(name: Option<&str>) -> &str {
     name.unwrap_or("Unknown artist")
 }
 

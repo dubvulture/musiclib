@@ -4,6 +4,8 @@ mod auth;
 mod browse;
 mod db;
 mod fields;
+mod layout;
+mod problems;
 mod scan;
 
 use std::path::PathBuf;
@@ -78,6 +80,7 @@ pub fn app(state: AppState) -> Router {
         .route("/albums/{id}", get(browse::album))
         .route("/albums/{id}/cover", get(browse::cover))
         .route("/scan", get(scan::status).post(scan::rescan))
+        .route("/problems", get(problems::view))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_login,

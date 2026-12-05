@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Problems{% endblock %}
+
+{% block content %}
+<h1>Problems</h1>
+<p>As found by the last scan. Each album links to its page.</p>
+
+{% for section in sections %}
+  {% if section.entries.is_empty() %}
+<p>{{ section.title }}: none.</p>
+  {% else %}
+<details>
+  <summary>{{ section.title }}: {{ section.entries.len() }} {{ section.noun }}{{ section.entries.len()|pluralize }}</summary>
+  {% if let Some(note) = section.note %}<p>{{ note }}</p>{% endif %}
+  <ul>
+    {% for entry in section.entries %}
+    <li>
+      {%- if let Some(id) = entry.album_id %}<a href="/albums/{{ id }}">{{ entry.name }}</a>{% else %}{{ entry.name }}{% endif -%}
+      {#- One detail on the same line, several in a list under the name. #}
+      {%- if entry.details.len() == 1 %}: {{ entry.details[0] }}{% endif -%}
+      {%- if entry.details.len() > 1 %}
+      <ul>
+        {% for detail in entry.details %}<li>{{ detail }}</li>{% endfor %}
+      </ul>
+      {%- endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</details>
+  {% endif %}
+{% endfor %}
+{% endblock %}
