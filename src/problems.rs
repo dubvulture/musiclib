@@ -37,6 +37,8 @@ struct Section {
     noun: &'static str,
     /// Shown above the entries, when the title needs a qualifier.
     note: Option<&'static str>,
+    /// A button that fixes the section's problems: (href, label).
+    action: Option<(&'static str, &'static str)>,
     entries: Vec<Entry>,
 }
 
@@ -59,6 +61,7 @@ fn sections(conn: &Connection) -> anyhow::Result<Vec<Section>> {
         title,
         noun,
         note: None,
+        action: None,
         entries,
     };
     Ok(vec![
@@ -74,6 +77,7 @@ fn sections(conn: &Connection) -> anyhow::Result<Vec<Section>> {
         section("Embedded art", "album", embedded_art(conn)?),
         Section {
             note: Some("Singles keep their paths, so they are not listed."),
+            action: Some(("/moves", "Move all to layout")),
             ..section(
                 "Paths that differ from the layout",
                 "album",
@@ -124,31 +128,27 @@ fn per_album(rows: Vec<(i64, String, String)>) -> Vec<Entry> {
     entries
 }
 
-fn track_count(count: usize) -> String {
-    format!("{count} track{}", if count == 1 { "" } else { "s" })
-}
-
 // ==============================================================================
 // Checks that compare the tracks of each album
 // ==============================================================================
 
 /// One album with its tracks' tags.
-struct Album {
-    id: i64,
-    name: String,
+pub(crate) struct Album {
+    pub id: i64,
+    pub name: String,
     /// Each track's path and tags, in path order.
-    tracks: Vec<(String, Tags)>,
+    pub tracks: Vec<(String, Tags)>,
 }
 
 impl Album {
-    fn tags(&self) -> Vec<&Tags> {
+    pub fn tags(&self) -> Vec<&Tags> {
         self.tracks.iter().map(|(_, tags)| tags).collect()
     }
 }
 
 /// Every album with the canonical fields of its tracks. Extras are left out,
 /// as no check reads them.
-fn albums(conn: &Connection) -> anyhow::Result<Vec<Album>> {
+pub(crate) fn albums(conn: &Connection) -> anyhow::Result<Vec<Album>> {
     let keys: Vec<&str> = (fields::FIELDS.iter())
         .flat_map(|field| field.keys())
         .collect();
@@ -225,7 +225,7 @@ fn missing_fields(albums: &[Album]) -> Vec<Entry> {
                 } else {
                     ""
                 };
-                let all = track_count(album.tracks.len());
+                let all = crate::count(album.tracks.len(), "track");
                 let detail = format!("{} missing{or_zero} in {count} of {all}", keys.join(" or "));
                 rows.push((album.id, album.name.clone(), detail));
             }
@@ -315,7 +315,7 @@ fn difference(tracks: &[&Tags], field: &CanonicalField, scope: &str) -> Option<S
                     .collect::<Vec<_>>()
                     .join(" + "),
             };
-            format!("{shown} in {}", track_count(*count))
+            format!("{shown} in {}", crate::count(*count, "track"))
         })
         .collect();
     Some(format!(
@@ -342,7 +342,7 @@ fn misplaced(albums: &[Album]) -> Vec<Entry> {
                 let Some((path, expected)) = elsewhere.first() else {
                     continue;
                 };
-                let all = track_count(album.tracks.len());
+                let all = crate::count(album.tracks.len(), "track");
                 format!(
                     "{} of {all} elsewhere, e.g. {path} should be {expected}",
                     elsewhere.len()
@@ -391,7 +391,10 @@ fn malformed_dates(conn: &Connection) -> anyhow::Result<Vec<Entry>> {
         if !layout::is_valid_date(&value) {
             // `{:?}` quotes the value and shows control characters, such as
             // the `\r` that splits `2017\r2017`, instead of hiding them.
-            let detail = format!("{key} {value:?} in {}", track_count(files as usize));
+            let detail = format!(
+                "{key} {value:?} in {}",
+                crate::count(files as usize, "track")
+            );
             malformed.push((id, name, detail));
         }
     }
@@ -425,10 +428,16 @@ fn key_variants(albums: &[Album]) -> Vec<Entry> {
         }
         let details = (aliases.into_iter())
             .map(|((alias, key), count)| {
-                format!("{alias} instead of {key} in {}", track_count(count))
+                format!(
+                    "{alias} instead of {key} in {}",
+                    crate::count(count, "track")
+                )
             })
             .chain((ignored.into_iter()).map(|((key, read), count)| {
-                format!("{key} differs from {read} in {}", track_count(count))
+                format!(
+                    "{key} differs from {read} in {}",
+                    crate::count(count, "track")
+                )
             }));
         rows.extend(details.map(|detail| (album.id, album.name.clone(), detail)));
     }
@@ -478,7 +487,7 @@ fn embedded_art(conn: &Connection) -> anyhow::Result<Vec<Entry>> {
             Ok((
                 id,
                 name,
-                format!("{with_art} of {}", track_count(all as usize)),
+                format!("{with_art} of {}", crate::count(all as usize, "track")),
             ))
         })
         .context("query the embedded art")?;

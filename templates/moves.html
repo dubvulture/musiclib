@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block title %}Move to layout{% endblock %}
+
+{% block content %}
+<h1>Move to layout</h1>
+
+{% if albums.is_empty() %}
+<p>Nothing to move{% if blocked.is_empty() %}: everything is where the layout puts it{% endif %}.</p>
+{% else %}
+<p>
+  {{ files() }} FLAC file{{ files()|pluralize }} in {{ albums.len() }} album{{ albums.len()|pluralize }}
+  will move. The other files of their folders move along, and folders left empty
+  are removed. The whole run can be undone from the history.
+</p>
+
+{% for album in albums %}
+<h2 class="path"><a href="/albums/{{ album.album_id }}">{{ album.name }}</a></h2>
+<table class="diff">
+  <thead><tr><th>From</th><th>To</th></tr></thead>
+  <tbody>
+    {% for m in album.moves %}
+    <tr><td>{{ m.from }}</td><td>{{ m.to }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endfor %}
+
+<form method="post" action="/moves/run">
+  {% for album in albums %}{% for file in album.files %}
+  <input type="hidden" name="file" value="{{ file.size }} {{ file.mtime }} {{ file.path }}">
+  {% endfor %}{% endfor %}
+  <button type="submit">Move {{ albums.len() }} album{{ albums.len()|pluralize }}</button>
+</form>
+{% endif %}
+
+{% if !blocked.is_empty() %}
+<details>
+  <summary>{{ blocked.len() }} album{{ blocked.len()|pluralize }} cannot move yet</summary>
+  <ul>
+    {% for album in blocked %}
+    <li><a href="/albums/{{ album.album_id }}">{{ album.name }}</a>: {{ album.reason }}</li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
+{% endblock %}

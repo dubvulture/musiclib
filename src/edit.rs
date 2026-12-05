@@ -14,20 +14,19 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
 
 use anyhow::Context;
 use askama::Template;
 use axum::Form;
-use axum::extract::{Path as UrlPath, Query, State};
+use axum::extract::{Query, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use rusqlite::{OptionalExtension, params};
 use taglib::FieldChange;
 
 use crate::fields::{self, CanonicalField, Tags};
 use crate::scan::{self, OnDisk};
-use crate::{AppError, AppState, auth, db, page, write};
+use crate::{AppError, AppState, Notice, count, db, journal, notice, page, write};
 
 // ==============================================================================
 // The selected tracks, and the form's rows
@@ -167,14 +166,14 @@ fn rows(tracks: &[Track]) -> Vec<Row> {
 
 /// A submitted form: the files it was built for, each with the size and
 /// modification time it saw, and the text of each input.
-struct Submission {
-    files: Vec<OnDisk>,
+pub(crate) struct Submission {
+    pub files: Vec<OnDisk>,
     texts: HashMap<String, String>,
 }
 
 impl Submission {
     /// `None` for a form this app did not make.
-    fn parse(form: Vec<(String, String)>) -> Option<Self> {
+    pub fn parse(form: Vec<(String, String)>) -> Option<Self> {
         let mut files: Vec<OnDisk> = Vec::new();
         let mut texts = HashMap::new();
         for (name, value) in form {
@@ -236,18 +235,18 @@ fn edits<'a>(rows: &'a [Row], texts: &HashMap<String, String>) -> Vec<Edit<'a>> 
 }
 
 /// One key a write changes in one file.
-struct KeyChange {
-    key: String,
-    old: Vec<String>,
-    new: Vec<String>,
+pub(crate) struct KeyChange {
+    pub key: String,
+    pub old: Vec<String>,
+    pub new: Vec<String>,
 }
 
 impl KeyChange {
-    fn old_text(&self) -> String {
+    pub fn old_text(&self) -> String {
         shown(&self.old)
     }
 
-    fn new_text(&self) -> String {
+    pub fn new_text(&self) -> String {
         shown(&self.new)
     }
 }
@@ -324,29 +323,6 @@ struct PreviewPage {
     plans: Vec<FilePlan>,
 }
 
-/// A message, with an Undo button when it reports a write.
-#[derive(Template)]
-#[template(path = "notice.html")]
-struct Notice {
-    title: &'static str,
-    lines: Vec<String>,
-    /// A batch to offer to undo.
-    undo: Option<i64>,
-    /// (href, text) of each link under the message.
-    links: Vec<(String, String)>,
-}
-
-fn notice(status: StatusCode, title: &'static str, lines: Vec<String>) -> Response {
-    let links = vec![("/".to_owned(), "Artists".to_owned())];
-    let notice = Notice {
-        title,
-        lines,
-        undo: None,
-        links,
-    };
-    (status, page(notice)).into_response()
-}
-
 fn bad_form() -> Response {
     notice(
         StatusCode::BAD_REQUEST,
@@ -361,18 +337,6 @@ fn not_indexed() -> Response {
         "Files not in the index",
         vec!["Some of these files are not in the index. Rescan, then edit again.".to_owned()],
     )
-}
-
-fn scan_running() -> Response {
-    notice(
-        StatusCode::CONFLICT,
-        "A scan is running",
-        vec!["Write again once the scan ends.".to_owned()],
-    )
-}
-
-fn count(n: usize, noun: &str) -> String {
-    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }
 
 // ==============================================================================
@@ -477,11 +441,6 @@ pub async fn preview(
     Ok(response)
 }
 
-/// Held for each write and undo, from the check that no file changed to the
-/// last write: a second click on Write then finds the files changed, rather
-/// than writing them twice.
-static WRITES: Mutex<()> = Mutex::new(());
-
 /// Writes what the preview showed, if no file changed since the editor
 /// opened.
 pub async fn write(
@@ -491,28 +450,12 @@ pub async fn write(
     let Some(submission) = Submission::parse(form) else {
         return Ok(bad_form());
     };
-    // shortcut: a scan started during a write is not stopped, and could index
-    // a file as it was before the write until the next scan.
-    if scan::is_running(&state.scan) {
-        return Ok(scan_running());
-    }
-    let (db, library) = (state.db.clone(), state.library_dir.clone());
-    let response = tokio::task::spawn_blocking(move || -> anyhow::Result<Response> {
-        let _writing = WRITES.lock().unwrap_or_else(PoisonError::into_inner);
-        let tracks = match tracks_for(&lock(&db), &submission)? {
+    journal::guarded(&state, move |db, library| {
+        let tracks = match tracks_for(&db::lock(&db), &submission)? {
             Ok(tracks) => tracks,
             Err(response) => return Ok(response),
         };
-        // The index may lag the disk: a tagger may have changed a file
-        // since the last scan.
-        let changed: Vec<String> = (submission.files.iter())
-            .filter(|seen| {
-                let now = std::fs::metadata(library.join(&seen.path))
-                    .map(|metadata| OnDisk::new(String::new(), &metadata));
-                !now.is_ok_and(|now| (now.size, now.mtime) == (seen.size, seen.mtime))
-            })
-            .map(|seen| seen.path.clone())
-            .collect();
+        let changed = journal::changed_on_disk(&library, &submission.files);
         if !changed.is_empty() {
             return Ok(changed_since(changed));
         }
@@ -529,7 +472,7 @@ pub async fn write(
         let (batch, written, failure) = write_batch(&db, &library, &summary, &plans)?;
 
         // Back to the album, which a scan may have renumbered.
-        let album_id: Option<i64> = lock(&db)
+        let album_id: Option<i64> = db::lock(&db)
             .query_row(
                 "SELECT album_id FROM files WHERE path = ?1",
                 [&plans[0].path],
@@ -563,14 +506,6 @@ pub async fn write(
         Ok(page(notice))
     })
     .await
-    .context("join the write thread")??;
-    Ok(response)
-}
-
-/// The shared connection, locked: for the few statements between file
-/// writes, which run without the lock so the library stays browsable.
-fn lock(db: &db::Db) -> std::sync::MutexGuard<'_, rusqlite::Connection> {
-    db.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Writes each file's changes, journal first, and stops at the first file
@@ -582,13 +517,7 @@ fn write_batch(
     summary: &str,
     plans: &[FilePlan],
 ) -> anyhow::Result<(i64, usize, Option<String>)> {
-    let batch: i64 = lock(db)
-        .query_row(
-            "INSERT INTO batches (created_at, summary) VALUES (?1, ?2) RETURNING id",
-            params![auth::now() as i64, summary],
-            |row| row.get(0),
-        )
-        .context("start a batch in the journal")?;
+    let batch = journal::start_batch(db, summary)?;
     let mut seq = 0_i64;
     let mut written = Vec::new();
     let mut failure = None;
@@ -597,7 +526,7 @@ fn write_batch(
         // and undo finds a change a crash kept from being written.
         let first = seq;
         {
-            let mut conn = lock(db);
+            let mut conn = db::lock(db);
             let tx = conn.transaction().context("begin a journal entry")?;
             for change in &plan.changes {
                 tx.execute(
@@ -624,7 +553,7 @@ fn write_batch(
             })
             .collect();
         if let Err(err) = write::write_tags(&library.join(&plan.path), &changes) {
-            lock(db)
+            db::lock(db)
                 .execute(
                     "DELETE FROM changes WHERE batch_id = ?1 AND seq >= ?2",
                     params![batch, first],
@@ -635,11 +564,7 @@ fn write_batch(
         }
         written.push(plan.path.as_str());
     }
-    if written.is_empty() {
-        lock(db)
-            .execute("DELETE FROM batches WHERE id = ?1", [batch])
-            .context("drop an empty batch")?;
-    }
+    journal::drop_if_empty(db, batch)?;
     reindex(db, library, &written)?;
     Ok((batch, written.len(), failure))
 }
@@ -654,7 +579,7 @@ fn reindex(db: &db::Db, library: &Path, paths: &[&str]) -> anyhow::Result<()> {
         let info = taglib::read_flac(&full).with_context(|| format!("read {path}"))?;
         read.push((OnDisk::new((*path).to_owned(), &metadata), info));
     }
-    let mut conn = lock(db);
+    let mut conn = db::lock(db);
     let tx = conn.transaction().context("begin the reindex")?;
     for (file, info) in &read {
         scan::index_file(&tx, file, info)?;
@@ -664,211 +589,75 @@ fn reindex(db: &db::Db, library: &Path, paths: &[&str]) -> anyhow::Result<()> {
 }
 
 // ==============================================================================
-// History and undo
+// Undo
 // ==============================================================================
 
-struct Batch {
-    id: i64,
-    /// Local time, as SQLite formats it.
-    when: String,
-    summary: String,
-    undone: bool,
-    changes: Vec<(String, KeyChange)>,
-}
-
-#[derive(Template)]
-#[template(path = "history.html")]
-struct HistoryPage {
-    batches: Vec<Batch>,
-}
-
-/// A batch's changes as (path, change), in the order they were made.
-fn batch_changes(
-    conn: &rusqlite::Connection,
-    batch: i64,
-) -> anyhow::Result<Vec<(String, KeyChange)>> {
-    let mut statement = conn
-        .prepare_cached(
-            "SELECT path, key, old, new FROM changes
-             WHERE batch_id = ?1 AND kind = 'tag' ORDER BY seq",
-        )
-        .context("prepare the change query")?;
-    let rows = statement
-        .query_map([batch], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-            ))
-        })
-        .context("query the changes")?;
-    let mut changes = Vec::new();
-    for row in rows {
-        let (path, key, old, new) = row.context("read a change row")?;
-        let change = KeyChange {
-            key,
-            old: serde_json::from_str(&old).context("decode old values")?,
-            new: serde_json::from_str(&new).context("decode new values")?,
-        };
-        changes.push((path, change));
+/// Puts back the values a tag write replaced, if every file still holds what
+/// the write left. A file that already holds the old values, from an undo
+/// that stopped halfway, is left as it is.
+pub(crate) fn undo_tags(
+    db: &db::Db,
+    library: &Path,
+    changes: &[(String, KeyChange)],
+) -> anyhow::Result<journal::Undone> {
+    // Check every file before writing any. Files are read from disk, not the
+    // index: a tagger may have changed one since the last scan.
+    let mut by_file: BTreeMap<&str, Vec<&KeyChange>> = BTreeMap::new();
+    for (path, change) in changes {
+        by_file.entry(path).or_default().push(change);
     }
-    Ok(changes)
-}
-
-/// Every write, newest first, each with its Undo button.
-pub async fn history(State(state): State<AppState>) -> Result<Response, AppError> {
-    let batches = db::run(&state.db, |conn| {
-        // shortcut: the last 100 writes only; page through older ones if
-        // undoing them ever matters.
-        let mut statement = conn
-            .prepare(
-                "SELECT id, datetime(created_at, 'unixepoch', 'localtime'), summary,
-                        undone_at IS NOT NULL
-                 FROM batches ORDER BY id DESC LIMIT 100",
-            )
-            .context("prepare the batch query")?;
-        let rows = statement
-            .query_map([], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-            })
-            .context("query the batches")?;
-        let mut batches = Vec::new();
-        for row in rows {
-            let (id, when, summary, undone) = row.context("read a batch row")?;
-            let changes = batch_changes(conn, id)?;
-            batches.push(Batch {
-                id,
-                when,
-                summary,
-                undone,
-                changes,
-            });
-        }
-        Ok(batches)
-    })
-    .await?;
-    Ok(page(HistoryPage { batches }))
-}
-
-/// Puts back the values a batch replaced, if every file still holds what the
-/// batch wrote. A file that already holds the old values, from an undo that
-/// stopped halfway, is left as it is.
-pub async fn undo(
-    State(state): State<AppState>,
-    UrlPath(batch): UrlPath<i64>,
-) -> Result<Response, AppError> {
-    if scan::is_running(&state.scan) {
-        return Ok(scan_running());
-    }
-    let (db, library) = (state.db.clone(), state.library_dir.clone());
-    let response = tokio::task::spawn_blocking(move || -> anyhow::Result<Response> {
-        let _writing = WRITES.lock().unwrap_or_else(PoisonError::into_inner);
-        let found: Option<(String, bool)> = lock(&db)
-            .query_row(
-                "SELECT summary, undone_at IS NOT NULL FROM batches WHERE id = ?1",
-                [batch],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .context("query the batch")?;
-        let Some((summary, undone)) = found else {
-            return Ok(notice(StatusCode::NOT_FOUND, "No such write", Vec::new()));
+    let mut reverts = Vec::new();
+    let mut conflicts = Vec::new();
+    for (path, changes) in &by_file {
+        let info = match taglib::read_flac(&library.join(path)) {
+            Ok(info) => info,
+            Err(err) => {
+                conflicts.push(format!("{path}: not readable ({})", err.what()));
+                continue;
+            }
         };
-        if undone {
-            return Ok(notice(StatusCode::OK, "Already undone", vec![summary]));
+        let now: HashMap<&str, &[String]> = (info.fields.iter())
+            .map(|field| (field.key.as_str(), &field.values[..]))
+            .collect();
+        let mut file_reverts = Vec::new();
+        for change in changes {
+            let held = now.get(change.key.as_str()).copied().unwrap_or_default();
+            if held == change.new {
+                file_reverts.push(FieldChange {
+                    key: change.key.clone(),
+                    values: change.old.clone(),
+                });
+            } else if held != change.old {
+                let held = shown(held).replace('\n', " / ");
+                conflicts.push(format!("{path}: {} is now {held}", change.key));
+            }
         }
+        if !file_reverts.is_empty() {
+            reverts.push((*path, file_reverts));
+        }
+    }
+    if !conflicts.is_empty() {
+        return Ok(journal::Undone::Conflicts(conflicts));
+    }
 
-        // Check every file before writing any. Files are read from disk, not
-        // the index: a tagger may have changed one since the last scan.
-        let mut by_file: BTreeMap<String, Vec<KeyChange>> = BTreeMap::new();
-        for (path, change) in batch_changes(&lock(&db), batch)? {
-            by_file.entry(path).or_default().push(change);
+    let mut undone = Vec::new();
+    let mut failure = None;
+    for (path, file_reverts) in &reverts {
+        if let Err(err) = write::write_tags(&library.join(path), file_reverts) {
+            failure = Some(format!("{err:#}"));
+            break;
         }
-        let mut reverts = Vec::new();
-        let mut conflicts = Vec::new();
-        for (path, changes) in &by_file {
-            let info = match taglib::read_flac(&library.join(path)) {
-                Ok(info) => info,
-                Err(err) => {
-                    conflicts.push(format!("{path}: not readable ({})", err.what()));
-                    continue;
-                }
-            };
-            let now: HashMap<&str, &[String]> = (info.fields.iter())
-                .map(|field| (field.key.as_str(), &field.values[..]))
-                .collect();
-            let mut file_reverts = Vec::new();
-            for change in changes {
-                let held = now.get(change.key.as_str()).copied().unwrap_or_default();
-                if held == change.new {
-                    file_reverts.push(FieldChange {
-                        key: change.key.clone(),
-                        values: change.old.clone(),
-                    });
-                } else if held != change.old {
-                    conflicts.push(format!(
-                        "{path}: {} is now {}",
-                        change.key,
-                        shown(held).replace('\n', " / ")
-                    ));
-                }
-            }
-            if !file_reverts.is_empty() {
-                reverts.push((path.as_str(), file_reverts));
-            }
-        }
-        if !conflicts.is_empty() {
-            let mut lines =
-                vec!["These files changed since the write, so nothing was undone:".to_owned()];
-            lines.extend(conflicts);
-            return Ok(notice(StatusCode::CONFLICT, "Files changed", lines));
-        }
-
-        let mut undone = Vec::new();
-        let mut failure = None;
-        for (path, file_reverts) in &reverts {
-            if let Err(err) = write::write_tags(&library.join(path), file_reverts) {
-                failure = Some(format!("{err:#}"));
-                break;
-            }
-            undone.push(*path);
-        }
-        reindex(&db, &library, &undone)?;
-        let links = vec![("/history".to_owned(), "History".to_owned())];
-        if let Some(failure) = failure {
-            let lines = vec![
-                format!(
-                    "Undid {} of {}.",
-                    undone.len(),
-                    count(reverts.len(), "file")
-                ),
-                failure,
-                "Undo again to finish: files already undone are skipped.".to_owned(),
-            ];
-            return Ok(page(Notice {
-                title: "Undo stopped",
-                lines,
-                undo: None,
-                links,
-            }));
-        }
-        lock(&db)
-            .execute(
-                "UPDATE batches SET undone_at = ?1 WHERE id = ?2",
-                params![auth::now() as i64, batch],
-            )
-            .context("mark the batch undone")?;
-        Ok(page(Notice {
-            title: "Undone",
-            lines: vec![summary],
-            undo: None,
-            links,
-        }))
+        undone.push(*path);
+    }
+    reindex(db, library, &undone)?;
+    Ok(match failure {
+        Some(failure) => journal::Undone::Stopped {
+            undone: undone.len(),
+            of: reverts.len(),
+            failure,
+        },
+        None => journal::Undone::Done,
     })
-    .await
-    .context("join the undo thread")??;
-    Ok(response)
 }
 
 #[cfg(test)]

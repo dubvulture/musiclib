@@ -147,25 +147,6 @@ pub(crate) fn scan(db: &db::Db, library: &Path, progress: &Progress) -> anyhow::
     let mut listing = Listing::default();
     list(library, library, &mut listing)?;
 
-    // The folders that should hold a folder.jpg: each folder with FLAC files
-    // in it, and the album root above a `Disc N` folder. A folder holding only
-    // folders, such as an artist's, needs no cover, nor does the library root.
-    let mut album_dirs = BTreeSet::new();
-    for file in &listing.files {
-        let Some((dir, _)) = file.path.rsplit_once('/') else {
-            continue;
-        };
-        album_dirs.insert(dir);
-        if let Some((album_root, name)) = dir.rsplit_once('/')
-            && browse::is_disc_folder(name)
-        {
-            album_dirs.insert(album_root);
-        }
-    }
-    let dirs: Vec<(&str, bool)> = (album_dirs.into_iter())
-        .map(|dir| (dir, library.join(dir).join("folder.jpg").is_file()))
-        .collect();
-
     // Read the tags of new and changed files only. Size and modification time
     // catch every edit through this app or another tagger, and comparing them
     // costs nothing next to opening a file.
@@ -231,16 +212,7 @@ pub(crate) fn scan(db: &db::Db, library: &Path, progress: &Progress) -> anyhow::
     }
 
     rebuild_albums(&tx)?;
-
-    tx.execute("DELETE FROM dirs", [])
-        .context("clear the folder list")?;
-    for (path, has_folder_jpg) in &dirs {
-        tx.execute(
-            "INSERT INTO dirs (path, has_folder_jpg) VALUES (?1, ?2)",
-            params![path, has_folder_jpg],
-        )
-        .with_context(|| format!("index the folder {path}"))?;
-    }
+    rebuild_dirs(&tx, library)?;
 
     tx.commit().context("commit the scan")?;
     Ok(Summary {
@@ -314,8 +286,7 @@ fn list(library: &Path, dir: &Path, listing: &mut Listing) -> anyhow::Result<()>
         let entry = entry.with_context(|| format!("list {}", dir.display()))?;
         let path = entry.path();
         let kind = (entry.file_type()).with_context(|| format!("stat {}", path.display()))?;
-        let hidden = entry.file_name().as_encoded_bytes().starts_with(b".")
-            || entry.file_name().as_encoded_bytes().starts_with(b"@");
+        let hidden = is_litter(&entry.file_name());
         let is_flac = kind.is_file()
             && path
                 .extension()
@@ -345,6 +316,53 @@ fn list(library: &Path, dir: &Path, listing: &mut Listing) -> anyhow::Result<()>
                 .with_context(|| format!("stat {}", path.display()))?;
             listing.files.push(OnDisk::new(relative, &metadata));
         }
+    }
+    Ok(())
+}
+
+/// Whether a folder entry is NAS or OS litter rather than part of the
+/// library: a name starting with '.' or '@', such as Synology's `@eaDir` in
+/// every folder, or macOS's `.DS_Store`.
+pub(crate) fn is_litter(name: &std::ffi::OsStr) -> bool {
+    let name = name.as_encoded_bytes();
+    name.starts_with(b".") || name.starts_with(b"@")
+}
+
+/// Rebuilds the list of folders that should hold a folder.jpg from the
+/// indexed files: each folder with FLAC files in it, and the album root above
+/// a `Disc N` folder. A folder holding only folders, such as an artist's,
+/// needs no cover, nor does the library root.
+pub(crate) fn rebuild_dirs(tx: &Connection, library: &Path) -> anyhow::Result<()> {
+    let mut statement = tx
+        .prepare("SELECT path FROM files")
+        .context("prepare the file path query")?;
+    let paths: Vec<String> = statement
+        .query_map([], |row| row.get(0))
+        .context("query the file paths")?
+        .collect::<Result<_, _>>()
+        .context("read the file paths")?;
+    let mut album_dirs = BTreeSet::new();
+    for path in &paths {
+        let Some((dir, _)) = path.rsplit_once('/') else {
+            continue;
+        };
+        album_dirs.insert(dir);
+        if let Some((album_root, name)) = dir.rsplit_once('/')
+            && browse::is_disc_folder(name)
+        {
+            album_dirs.insert(album_root);
+        }
+    }
+
+    tx.execute("DELETE FROM dirs", [])
+        .context("clear the folder list")?;
+    for dir in album_dirs {
+        let has_folder_jpg = library.join(dir).join("folder.jpg").is_file();
+        tx.execute(
+            "INSERT INTO dirs (path, has_folder_jpg) VALUES (?1, ?2)",
+            params![dir, has_folder_jpg],
+        )
+        .with_context(|| format!("index the folder {dir}"))?;
     }
     Ok(())
 }

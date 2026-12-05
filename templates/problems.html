@@ -12,6 +12,7 @@
 <details>
   <summary>{{ section.title }}: {{ section.entries.len() }} {{ section.noun }}{{ section.entries.len()|pluralize }}</summary>
   {% if let Some(note) = section.note %}<p>{{ note }}</p>{% endif %}
+  {% if let Some((href, label)) = section.action %}<p><a href="{{ href }}" role="button" class="quiet">{{ label }}</a></p>{% endif %}
   <ul>
     {% for entry in section.entries %}
     <li>

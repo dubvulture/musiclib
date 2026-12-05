@@ -5,7 +5,9 @@ mod browse;
 mod db;
 mod edit;
 mod fields;
+mod journal;
 mod layout;
+mod moves;
 mod problems;
 mod scan;
 mod write;
@@ -86,8 +88,10 @@ pub fn app(state: AppState) -> Router {
         .route("/edit", get(edit::form))
         .route("/edit/preview", post(edit::preview))
         .route("/edit/write", post(edit::write))
-        .route("/history", get(edit::history))
-        .route("/history/{id}/undo", post(edit::undo))
+        .route("/moves", get(moves::preview))
+        .route("/moves/run", post(moves::run))
+        .route("/history", get(journal::history))
+        .route("/history/{id}/undo", post(journal::undo))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_login,
@@ -107,6 +111,35 @@ fn page(template: impl Template) -> Response {
         Ok(html) => Html(html).into_response(),
         Err(err) => AppError::from(err).into_response(),
     }
+}
+
+/// A message page, with an Undo button when it reports a write.
+#[derive(Template)]
+#[template(path = "notice.html")]
+struct Notice {
+    title: &'static str,
+    lines: Vec<String>,
+    /// A batch to offer to undo.
+    undo: Option<i64>,
+    /// (href, text) of each link under the message.
+    links: Vec<(String, String)>,
+}
+
+/// A message with a link home, answered with `status`.
+fn notice(status: StatusCode, title: &'static str, lines: Vec<String>) -> Response {
+    let links = vec![("/".to_owned(), "Artists".to_owned())];
+    let notice = Notice {
+        title,
+        lines,
+        undo: None,
+        links,
+    };
+    (status, page(notice)).into_response()
+}
+
+/// `n` and `noun`, plural unless `n` is 1: "1 file", "2 files".
+fn count(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }
 
 /// Any handler failure: logged with its full context, answered with a 500.

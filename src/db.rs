@@ -1,7 +1,7 @@
 //! The SQLite index: opening it, and running queries off the async threads.
 
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use anyhow::{Context, bail};
 use rusqlite::Connection;
@@ -41,6 +41,16 @@ pub fn init(conn: Connection) -> anyhow::Result<Db> {
     Ok(Arc::new(Mutex::new(conn)))
 }
 
+/// The shared connection, locked, for blocking code that takes the lock only
+/// between slow steps, such as file writes, so the library stays browsable.
+///
+/// A panic in an earlier query poisons the lock, but a rusqlite `Transaction`
+/// rolls back when dropped, also while unwinding, so the connection is still
+/// usable.
+pub fn lock(db: &Db) -> MutexGuard<'_, Connection> {
+    db.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Runs `query` on the shared connection, in a blocking thread.
 pub async fn run<T, F>(db: &Db, query: F) -> anyhow::Result<T>
 where
@@ -48,13 +58,7 @@ where
     F: FnOnce(&Connection) -> anyhow::Result<T> + Send + 'static,
 {
     let db = db.clone();
-    tokio::task::spawn_blocking(move || {
-        // A panic in an earlier query poisons the lock, but a rusqlite
-        // `Transaction` rolls back when dropped, also while unwinding, so the
-        // connection is still usable.
-        let conn = db.lock().unwrap_or_else(PoisonError::into_inner);
-        query(&conn)
-    })
-    .await
-    .context("join the DB thread")?
+    tokio::task::spawn_blocking(move || query(&lock(&db)))
+        .await
+        .context("join the DB thread")?
 }

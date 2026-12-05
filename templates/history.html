@@ -4,7 +4,7 @@
 
 {% block content %}
 <h1>History</h1>
-<p>Every write, newest first. Undo puts back the values a write replaced, unless a file changed since.</p>
+<p>Every tag write and run of moves, newest first. Undo puts back what one changed, unless a file changed since.</p>
 
 {% if batches.is_empty() %}
 <p>Nothing written yet.</p>
@@ -20,17 +20,32 @@
     <form method="post" action="/history/{{ batch.id }}/undo"><button type="submit" class="quiet">Undo</button></form>
     {% endif %}
   </div>
+  {% if !batch.tags.is_empty() %}
   <details>
-    <summary>{{ batch.changes.len() }} change{{ batch.changes.len()|pluralize }}</summary>
+    <summary>{{ batch.tags.len() }} change{{ batch.tags.len()|pluralize }}</summary>
     <table class="diff">
       <thead><tr><th>File</th><th>Key</th><th>Before</th><th>After</th></tr></thead>
       <tbody>
-        {% for (path, change) in batch.changes %}
+        {% for (path, change) in batch.tags %}
         <tr><td>{{ path }}</td><td>{{ change.key }}</td><td>{{ change.old_text() }}</td><td>{{ change.new_text() }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </details>
+  {% endif %}
+  {% if !batch.moves.is_empty() %}
+  <details>
+    <summary>{{ batch.moves.len() }} move{{ batch.moves.len()|pluralize }}</summary>
+    <table class="diff">
+      <thead><tr><th>From</th><th>To</th></tr></thead>
+      <tbody>
+        {% for (from, to) in batch.moves %}
+        <tr><td>{{ from }}</td><td>{{ to }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </details>
+  {% endif %}
 </article>
 {% endfor %}
 {% endblock %}
