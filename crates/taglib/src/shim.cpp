@@ -49,6 +49,20 @@ TagLib::String asTagLibString(rust::String const& s)
     return TagLib::String(tmp, TagLib::String::Type::UTF8);
 }
 
+/// @brief Metadata of one picture, without its bytes.
+Picture asPicture(TagLib::FLAC::Picture const& picture, bool inComment)
+{
+    return Picture{
+        picture.type(),
+        asRustString(picture.mimeType()),
+        asRustString(picture.description()),
+        static_cast<rust::u32>(picture.width()),
+        static_cast<rust::u32>(picture.height()),
+        picture.data().size(),
+        inComment,
+    };
+}
+
 /// @brief A TagLib::FLAC::File wrapper guaranteed to be valid.
 class FlacFile
 {
@@ -60,6 +74,17 @@ public:
         if (!file.isValid()) {
             throw std::runtime_error("Invalid file " + name);
         }
+    }
+
+    /// @brief Every picture: PICTURE blocks first, then those in the Vorbis comments, which
+    /// TagLib parses out of METADATA_BLOCK_PICTURE and COVERART. The file owns the pointers.
+    TagLib::List<TagLib::FLAC::Picture*> pictures()
+    {
+        auto all = file.pictureList();
+        if (auto* comment = file.xiphComment(); comment != nullptr) {
+            all.append(comment->pictureList());
+        }
+        return all;
     }
 
     void save()
@@ -86,7 +111,7 @@ FlacInfo read_flac(rust::Slice<rust::u8 const> path)
     FlacInfo info{};
     // Vorbis comments: keys upper-cased and sorted by TagLib, values in file order.
     // The header allows nullptr, though TagLib 2.3 returns an empty comment.
-    auto const* comment = flac.file.xiphComment();
+    auto* comment = flac.file.xiphComment();
     if (comment != nullptr) {
         for (auto const& [key, values] : comment->fieldListMap()) {
             rust::Vec<rust::String> rustValues{};
@@ -104,18 +129,14 @@ FlacInfo read_flac(rust::Slice<rust::u8 const> path)
             );
         }
     }
-    // Picture metadata only; `file` owns the pointers.
+    // Picture metadata only, in the order of FlacFile::pictures(), which picture_data() counts in.
     for (auto const* picture : flac.file.pictureList()) {
-        info.pictures.push_back(
-            Picture{
-                picture->type(),
-                asRustString(picture->mimeType()),
-                asRustString(picture->description()),
-                static_cast<rust::u32>(picture->width()),
-                static_cast<rust::u32>(picture->height()),
-                picture->data().size()
-            }
-        );
+        info.pictures.push_back(asPicture(*picture, false));
+    }
+    if (comment != nullptr) {
+        for (auto const* picture : comment->pictureList()) {
+            info.pictures.push_back(asPicture(*picture, true));
+        }
     }
     // STREAMINFO. MD5 of the decoded audio; all zeros if the encoder skipped it.
     auto const* audioProps = flac.file.audioProperties();
@@ -167,7 +188,7 @@ rust::Vec<rust::u8> picture_data(rust::Slice<rust::u8 const> path, rust::usize i
 {
     auto flac = FlacFile(path);
 
-    auto const pictures = flac.file.pictureList();
+    auto const pictures = flac.pictures();
     if (index >= pictures.size()) {
         throw std::out_of_range(
             "No picture at index " + std::to_string(index) + " in " + flac.name
@@ -185,7 +206,14 @@ rust::Vec<rust::u8> picture_data(rust::Slice<rust::u8 const> path, rust::usize i
 void remove_pictures(rust::Slice<rust::u8 const> path)
 {
     auto flac = FlacFile(path);
+    // save() would rewrite the file even with nothing to remove.
+    if (flac.pictures().isEmpty()) {
+        return;
+    }
     flac.file.removePictures();
+    if (auto* comment = flac.file.xiphComment(); comment != nullptr) {
+        comment->removeAllPictures();
+    }
     flac.save();
 }
 } // namespace shim

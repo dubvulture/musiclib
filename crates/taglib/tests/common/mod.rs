@@ -49,6 +49,17 @@ pub fn fields(path: &Path) -> BTreeMap<String, Vec<String>> {
         .collect()
 }
 
+/// Every picture's metadata and bytes, to compare a file before and after a change.
+pub fn pictures(path: &Path) -> Vec<(String, Vec<u8>)> {
+    let info = taglib::read_flac(path).expect("file is readable");
+    (info.pictures.iter().enumerate())
+        .map(|(index, picture)| {
+            let bytes = taglib::picture_data(path, index).expect("listed picture is readable");
+            (format!("{picture:?}"), bytes)
+        })
+        .collect()
+}
+
 // FLAC metadata block types.
 pub const PADDING: u8 = 1;
 pub const VORBIS_COMMENT: u8 = 4;

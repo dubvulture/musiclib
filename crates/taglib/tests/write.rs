@@ -1,7 +1,9 @@
 //! Fidelity checks 2 and 3: `write_flac` changes only the fields it is given.
 //! Every other field, every metadata block except the comments and padding,
 //! and the audio stay byte-for-byte the same, whether TagLib rewrites the
-//! tags in place or has to move the audio to make room.
+//! tags in place or has to move the audio to make room. Pictures embedded in
+//! the comments keep their images, though TagLib re-encodes `COVERART` as
+//! `METADATA_BLOCK_PICTURE`.
 //!
 //! Tests work on copies in cargo's temporary folder, never on the clips.
 
@@ -9,7 +11,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{PADDING, VORBIS_COMMENT, clips, copy_clip, damage, fields, manifest};
+use common::{PADDING, VORBIS_COMMENT, clips, copy_clip, damage, fields, manifest, pictures};
 use taglib::{FieldChange, write_flac};
 
 fn change(key: &str, values: &[&str]) -> FieldChange {
@@ -36,6 +38,7 @@ fn changing_one_field_leaves_everything_else_alone() {
         let bytes_before = std::fs::read(&path).expect("copy is readable");
         let mut expected = fields(&path);
         expected.insert("TITLE".to_owned(), vec![title.to_owned()]);
+        let pictures_before = pictures(&path);
 
         if let Err(err) = write_flac(&path, &[change("TITLE", &[title])]) {
             problems.push(format!("{clip}: {err}"));
@@ -46,6 +49,9 @@ fn changing_one_field_leaves_everything_else_alone() {
             problems.push(format!(
                 "{clip}: fields\n  want {expected:?}\n  got  {actual:?}"
             ));
+        }
+        if pictures(&path) != pictures_before {
+            problems.push(format!("{clip}: pictures changed"));
         }
         let bytes_after = std::fs::read(&path).expect("written file is readable");
         if let Some(damage) = damage(&bytes_before, &bytes_after, TAG_BLOCKS) {

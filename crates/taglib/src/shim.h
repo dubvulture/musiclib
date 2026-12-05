@@ -30,7 +30,8 @@ void write_flac(rust::Slice<rust::u8 const> path, rust::Slice<FieldChange const>
 /// @throws std::runtime_error If the path contains a NUL byte or the file is not a readable FLAC.
 rust::Vec<rust::u8> picture_data(rust::Slice<rust::u8 const> path, rust::usize index);
 
-/// @brief Removes every embedded picture from a FLAC file.
+/// @brief Removes every embedded picture from a FLAC file, in PICTURE blocks or in the comments.
+/// A file without pictures is left untouched.
 /// @param path File path as raw bytes.
 /// @throws std::runtime_error If the path contains a NUL byte, the file is not a readable FLAC, or
 ///         it cannot be saved.

@@ -35,6 +35,7 @@ Output:
 """
 
 import argparse
+import base64
 import hashlib
 import hmac
 import json
@@ -336,20 +337,49 @@ def convert(anon: Anonymizer, source: Path, src: Path, index: int) -> Path:
     return dst
 
 
-def describe(path: Path) -> dict:
-    """One manifest entry: what mutagen reads back from a finished FLAC."""
+# Keys that hold art inside the Vorbis comments, the way Ogg files do and some
+# FLAC taggers copy. TagLib reads them as pictures, not as fields.
+COMMENT_ART = ("METADATA_BLOCK_PICTURE", "COVERART")
+
+
+def add_comment_art(path: Path) -> None:
+    """Embed a clip's cover in its comments too, once per COMMENT_ART key, so
+    the fidelity gate covers art outside PICTURE blocks. The AAC library has
+    none: its covers all become PICTURE blocks."""
     flac = FLAC(path)
+    cover = flac.pictures[0]
+    flac.tags.append(("METADATA_BLOCK_PICTURE", base64.b64encode(cover.write()).decode()))
+    flac.tags.append(("COVERART", base64.b64encode(cover.data).decode()))
+    flac.save()
+
+
+def describe(path: Path) -> dict:
+    """One manifest entry: what mutagen reads back from a finished FLAC.
+
+    Comment art is listed with the pictures, after the PICTURE blocks and in
+    comment order, as TagLib lists it. COVERART holds only the image bytes:
+    TagLib reports it as type 0 ("other") with MIME type "image/".
+    """
+    flac = FLAC(path)
+    pictures = [(p, False) for p in flac.pictures]
+    for key, value in flac.tags:
+        if key.upper() == "METADATA_BLOCK_PICTURE":
+            pictures.append((Picture(base64.b64decode(value)), True))
+        elif key.upper() == "COVERART":
+            legacy = Picture()
+            legacy.type, legacy.mime, legacy.data = 0, "image/", base64.b64decode(value)
+            pictures.append((legacy, True))
     return {
         "path": path.relative_to(OUT).as_posix(),
         "audio_md5": f"{flac.info.md5_signature:032x}",
         "sample_rate": flac.info.sample_rate,
         "bits": flac.info.bits_per_sample,
         "channels": flac.info.channels,
-        "tags": [[key, value] for key, value in flac.tags],
+        "tags": [[key, value] for key, value in flac.tags if key.upper() not in COMMENT_ART],
         "pictures": [
             {"type": p.type, "mime": p.mime, "size": len(p.data),
-             "sha256": hashlib.sha256(p.data).hexdigest()}
-            for p in flac.pictures
+             "sha256": hashlib.sha256(p.data).hexdigest(), "in_comment": in_comment}
+            for p, in_comment in pictures
         ],
     }
 
@@ -416,6 +446,7 @@ def main() -> None:
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(anon.image(f.read_bytes(), "mjpeg"))
 
+    add_comment_art(next(p for p in sorted(flacs) if FLAC(p).pictures))
     manifest = [describe(p) for p in sorted(flacs)]
     MANIFEST.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     entries = sum(len(m["tags"]) for m in manifest)

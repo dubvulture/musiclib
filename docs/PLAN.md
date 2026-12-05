@@ -57,13 +57,14 @@ Rejected:
 ### 3.1 TagLib wrapper
 
 - **Linking:** C++ shim + `cxx` bridge, linked dynamically to the system TagLib (2.3.2 on the development machine) via `pkg-config`.
-- **FLAC:** all Xiph comment fields (multi-valued); picture blocks (list, extract, remove); STREAMINFO MD5 (`FLAC::Properties::signature()`).
+- **FLAC:** all Xiph comment fields (multi-valued); pictures, in PICTURE blocks or in the comments (list, extract, remove); STREAMINFO MD5 (`FLAC::Properties::signature()`).
 - **MP4 (step 9, with the mirrors that need it):** item map with exact atom names, freeform included; remove `covr`.
 - **Rules:** each call opens, works and closes; no TagLib object crosses threads. Strings are UTF-8. Errors come back as `Result`.
 - **Key case (accepted):** TagLib upper-cases Vorbis comment keys when it reads a file and keeps fields in a map sorted by key. So `Label` reads as `LABEL`, and the first write stores every key upper-case, in key order; values are never changed. The Vorbis spec makes keys case-insensitive, so nothing is lost but the original case and field order. Case-only variants (`LABEL`/`Label`) merge into one key; spelling variants stay distinct.
+- **Comment art (accepted):** TagLib reads `METADATA_BLOCK_PICTURE` and `COVERART` comments as pictures, not fields, and every save writes them back as `METADATA_BLOCK_PICTURE`. So a write re-encodes `COVERART` (type "other", MIME `image/`) with the same image bytes. It lasts only until the art is extracted and stripped.
 - **Licence:** TagLib is LGPL/MPL, linked dynamically, for private use.
 - **Fidelity gate:**
-  1. Every (file, key, value) that `mutagen` sees in the test data reads back with the same values, in the same order within each key, comparing keys case-insensitively.
+  1. Every (file, key, value) that `mutagen` sees in the test data reads back with the same values, in the same order within each key, comparing keys case-insensitively. Comment art reads back as pictures.
   2. Changing one field and saving leaves everything else untouched, pictures included.
   3. The audio MD5 is unchanged.
 

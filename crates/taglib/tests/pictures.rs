@@ -1,5 +1,6 @@
-//! Embedded pictures: `picture_data` returns exactly the bytes mutagen
-//! recorded, and `remove_pictures` removes the pictures and nothing else.
+//! Embedded pictures, in PICTURE blocks or in the Vorbis comments:
+//! `picture_data` returns exactly the bytes mutagen recorded, and
+//! `remove_pictures` removes the pictures and nothing else.
 
 mod common;
 
@@ -63,6 +64,17 @@ fn removing_pictures_keeps_everything_else() {
         let path = copy_clip("remove_pictures", index, clip);
         let before = std::fs::read(&path).expect("copy is readable");
         let fields_before = fields(&path);
+        let had_pictures = !read_flac(&path)
+            .expect("copy is readable")
+            .pictures
+            .is_empty();
+        let modified = |path: &Path| {
+            let metadata = std::fs::metadata(path).expect("copy exists");
+            metadata
+                .modified()
+                .expect("the file system records modification times")
+        };
+        let modified_before = modified(&path);
 
         if let Err(err) = remove_pictures(&path) {
             problems.push(format!("{clip}: {err}"));
@@ -74,6 +86,10 @@ fn removing_pictures_keeps_everything_else() {
         }
         if fields(&path) != fields_before {
             problems.push(format!("{clip}: fields changed"));
+        }
+        // Without pictures, saving would only rewrite the file for nothing.
+        if !had_pictures && modified(&path) != modified_before {
+            problems.push(format!("{clip}: rewritten without pictures to remove"));
         }
         let after = std::fs::read(&path).expect("file is readable");
         if let Some(damage) = damage(&before, &after, &may_change) {

@@ -32,6 +32,9 @@ mod ffi {
         height: u32,
         /// Image size in bytes.
         size: usize,
+        /// Stored in a Vorbis comment (`METADATA_BLOCK_PICTURE` or `COVERART`)
+        /// rather than in a PICTURE block.
+        in_comment: bool,
     }
 
     /// The audio, from STREAMINFO.
@@ -99,7 +102,8 @@ pub fn picture_data(path: &Path, index: usize) -> Result<Vec<u8>, cxx::Exception
     ffi::picture_data(path.as_os_str().as_bytes(), index)
 }
 
-/// Removes every embedded picture from a FLAC file.
+/// Removes every embedded picture from a FLAC file, in PICTURE blocks or in
+/// the comments. A file without pictures is left untouched.
 ///
 /// # Errors
 ///

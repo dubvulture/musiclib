@@ -3,7 +3,9 @@
 //!
 //! Tag keys compare case-insensitively, because TagLib upper-cases them; the
 //! values of each key must match in file order. Audio info and each picture's
-//! type, MIME type and size must match exactly.
+//! type, MIME type, size and place (PICTURE block or comment) must match
+//! exactly. The manifest lists art embedded in the comments as pictures, not
+//! as tags, since that is how TagLib reads it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -78,6 +80,7 @@ fn reads_every_clip_as_mutagen_does() {
                     "type": picture.kind,
                     "mime": picture.mime,
                     "size": picture.size,
+                    "in_comment": picture.in_comment,
                 }))
                 .collect::<Vec<_>>(),
         });
@@ -91,6 +94,7 @@ fn reads_every_clip_as_mutagen_does() {
                     "type": picture["type"],
                     "mime": picture["mime"],
                     "size": picture["size"],
+                    "in_comment": picture["in_comment"],
                 }))
                 .collect::<Vec<_>>(),
         });
