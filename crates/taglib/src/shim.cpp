@@ -48,6 +48,30 @@ TagLib::String asTagLibString(rust::String const& s)
     auto const tmp = std::string(s.data(), s.size());
     return TagLib::String(tmp, TagLib::String::Type::UTF8);
 }
+
+/// @brief A TagLib::FLAC::File wrapper guaranteed to be valid.
+class FlacFile
+{
+public:
+    explicit FlacFile(rust::Slice<rust::u8 const> path)
+      : name(asStdString(path))
+      , file(name.c_str())
+    {
+        if (!file.isValid()) {
+            throw std::runtime_error("Invalid file " + name);
+        }
+    }
+
+    void save()
+    {
+        if (!file.save()) {
+            throw std::runtime_error("Could not save FLAC file " + name);
+        }
+    }
+
+    std::string name;
+    TagLib::FLAC::File file;
+};
 } // namespace
 
 rust::String version()
@@ -57,15 +81,12 @@ rust::String version()
 
 FlacInfo read_flac(rust::Slice<rust::u8 const> path)
 {
+    auto flac = FlacFile(path);
+
     FlacInfo info{};
-    auto const name = asStdString(path);
-    auto file = TagLib::FLAC::File(name.c_str());
-    if (!file.isValid()) {
-        throw std::runtime_error("Invalid file " + name);
-    }
     // Vorbis comments: keys upper-cased and sorted by TagLib, values in file order.
     // The header allows nullptr, though TagLib 2.3 returns an empty comment.
-    auto const* comment = file.xiphComment();
+    auto const* comment = flac.file.xiphComment();
     if (comment != nullptr) {
         for (auto const& [key, values] : comment->fieldListMap()) {
             rust::Vec<rust::String> rustValues{};
@@ -84,7 +105,7 @@ FlacInfo read_flac(rust::Slice<rust::u8 const> path)
         }
     }
     // Picture metadata only; `file` owns the pointers.
-    for (auto const* picture : file.pictureList()) {
+    for (auto const* picture : flac.file.pictureList()) {
         info.pictures.push_back(
             Picture{
                 picture->type(),
@@ -97,13 +118,13 @@ FlacInfo read_flac(rust::Slice<rust::u8 const> path)
         );
     }
     // STREAMINFO. MD5 of the decoded audio; all zeros if the encoder skipped it.
-    auto const* audioProps = file.audioProperties();
+    auto const* audioProps = flac.file.audioProperties();
     if (audioProps == nullptr) {
-        throw std::runtime_error("No audio properties for " + name);
+        throw std::runtime_error("No audio properties for " + flac.name);
     }
     auto const signature = audioProps->signature();
     if (signature.size() != 16) {
-        throw std::runtime_error("Invalid signature for " + name);
+        throw std::runtime_error("Invalid signature for " + flac.name);
     }
     std::copy(signature.begin(), signature.end(), info.audio.md5.begin());
     info.audio.sample_rate = audioProps->sampleRate();
@@ -116,14 +137,11 @@ FlacInfo read_flac(rust::Slice<rust::u8 const> path)
 
 void write_flac(rust::Slice<rust::u8 const> path, rust::Slice<FieldChange const> changes)
 {
-    auto const name = asStdString(path);
-    auto file = TagLib::FLAC::File(name.c_str());
-    if (!file.isValid()) {
-        throw std::runtime_error("Invalid file " + name);
-    }
-    auto* comment = file.xiphComment(true);
+    auto flac = FlacFile(path);
+
+    auto* comment = flac.file.xiphComment(true);
     if (comment == nullptr) {
-        throw std::runtime_error("Cannot create comments for " + name);
+        throw std::runtime_error("Cannot create comments for " + flac.name);
     }
     // Edits stay in memory until save(), so a throw below leaves the file untouched.
     for (auto const& [key, values] : changes) {
@@ -141,27 +159,23 @@ void write_flac(rust::Slice<rust::u8 const> path, rust::Slice<FieldChange const>
             comment->addField(tlKey, tlValue, false); // false: append, keeping every value
         }
     }
-    if (!file.save()) {
-        throw std::runtime_error("Could not save FLAC file " + name);
-    }
+
+    flac.save();
 }
 
 rust::Vec<rust::u8> picture_data(rust::Slice<rust::u8 const> path, rust::usize index)
 {
-    rust::Vec<rust::u8> res{};
+    auto flac = FlacFile(path);
 
-    auto const name = asStdString(path);
-    auto file = TagLib::FLAC::File(name.c_str());
-    if (!file.isValid()) {
-        throw std::runtime_error("Invalid file " + name);
-    }
-
-    auto const pictures = file.pictureList();
+    auto const pictures = flac.file.pictureList();
     if (index >= pictures.size()) {
-        throw std::out_of_range("No picture at index " + std::to_string(index) + " in " + name);
+        throw std::out_of_range(
+            "No picture at index " + std::to_string(index) + " in " + flac.name
+        );
     }
     auto const picture = pictures[index]->data();
 
+    rust::Vec<rust::u8> res{};
     res.reserve(picture.size());
     std::copy(picture.begin(), picture.end(), std::back_inserter(res));
 
@@ -170,16 +184,8 @@ rust::Vec<rust::u8> picture_data(rust::Slice<rust::u8 const> path, rust::usize i
 
 void remove_pictures(rust::Slice<rust::u8 const> path)
 {
-    auto const name = asStdString(path);
-    auto file = TagLib::FLAC::File(name.c_str());
-    if (!file.isValid()) {
-        throw std::runtime_error("Invalid file " + name);
-    }
-
-    file.removePictures();
-
-    if (!file.save()) {
-        throw std::runtime_error("Could not save FLAC file " + name);
-    }
+    auto flac = FlacFile(path);
+    flac.file.removePictures();
+    flac.save();
 }
 } // namespace shim
