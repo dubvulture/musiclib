@@ -146,4 +146,40 @@ void write_flac(rust::Slice<rust::u8 const> path, rust::Slice<FieldChange const>
     }
 }
 
+rust::Vec<rust::u8> picture_data(rust::Slice<rust::u8 const> path, rust::usize index)
+{
+    rust::Vec<rust::u8> res{};
+
+    auto const name = asStdString(path);
+    auto file = TagLib::FLAC::File(name.c_str());
+    if (!file.isValid()) {
+        throw std::runtime_error("Invalid file " + name);
+    }
+
+    auto const pictures = file.pictureList();
+    if (index >= pictures.size()) {
+        throw std::out_of_range("No picture at index " + std::to_string(index) + " in " + name);
+    }
+    auto const picture = pictures[index]->data();
+
+    res.reserve(picture.size());
+    std::copy(picture.begin(), picture.end(), std::back_inserter(res));
+
+    return res;
+}
+
+void remove_pictures(rust::Slice<rust::u8 const> path)
+{
+    auto const name = asStdString(path);
+    auto file = TagLib::FLAC::File(name.c_str());
+    if (!file.isValid()) {
+        throw std::runtime_error("Invalid file " + name);
+    }
+
+    file.removePictures();
+
+    if (!file.save()) {
+        throw std::runtime_error("Could not save FLAC file " + name);
+    }
+}
 } // namespace shim

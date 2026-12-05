@@ -961,6 +961,7 @@ dependencies = [
  "cxx-build",
  "pkg-config",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

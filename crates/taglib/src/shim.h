@@ -24,4 +24,16 @@ FlacInfo read_flac(rust::Slice<rust::u8 const> path);
 ///         readable FLAC, or it cannot be saved.
 void write_flac(rust::Slice<rust::u8 const> path, rust::Slice<FieldChange const> changes);
 
+/// @brief Bytes of the `index`-th embedded picture, counted as in FlacInfo::pictures.
+/// @param path File path as raw bytes.
+/// @throws std::out_of_range If the file has no picture at `index`.
+/// @throws std::runtime_error If the path contains a NUL byte or the file is not a readable FLAC.
+rust::Vec<rust::u8> picture_data(rust::Slice<rust::u8 const> path, rust::usize index);
+
+/// @brief Removes every embedded picture from a FLAC file.
+/// @param path File path as raw bytes.
+/// @throws std::runtime_error If the path contains a NUL byte, the file is not a readable FLAC, or
+///         it cannot be saved.
+void remove_pictures(rust::Slice<rust::u8 const> path);
+
 } // namespace shim

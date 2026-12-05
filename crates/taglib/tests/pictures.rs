@@ -1,0 +1,100 @@
+//! Embedded pictures: `picture_data` returns exactly the bytes mutagen
+//! recorded, and `remove_pictures` removes the pictures and nothing else.
+
+mod common;
+
+use std::path::Path;
+
+use common::{
+    PADDING, PICTURE, VORBIS_COMMENT, clips, copy_clip, damage, fields, manifest, testdata,
+};
+use sha2::{Digest, Sha256};
+use taglib::{picture_data, read_flac, remove_pictures};
+
+#[test]
+fn every_picture_matches_the_manifest() {
+    let mut problems = Vec::new();
+    let mut checked = 0;
+    for clip in manifest() {
+        let relative = clip["path"].as_str().expect("manifest paths are strings");
+        let path = testdata().join("flac").join(relative);
+        let pictures = clip["pictures"]
+            .as_array()
+            .expect("manifest pictures are arrays");
+        for (index, picture) in pictures.iter().enumerate() {
+            match picture_data(&path, index) {
+                Ok(bytes) => {
+                    let hash: String = Sha256::digest(&bytes)
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect();
+                    if hash != picture["sha256"].as_str().expect("hashes are strings") {
+                        problems.push(format!("{relative}: picture {index} differs"));
+                    }
+                    checked += 1;
+                }
+                Err(err) => problems.push(format!("{relative}: picture {index}: {err}")),
+            }
+        }
+        if picture_data(&path, pictures.len()).is_ok() {
+            problems.push(format!(
+                "{relative}: index {} past the last picture",
+                pictures.len()
+            ));
+        }
+    }
+    assert!(checked > 0, "test data has pictures");
+    assert!(
+        problems.is_empty(),
+        "{} problems:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+#[test]
+fn removing_pictures_keeps_everything_else() {
+    // The comment block's bytes may change, as TagLib rewrites it on save;
+    // its contents are compared as fields instead.
+    let may_change = [PADDING, VORBIS_COMMENT, PICTURE];
+    let mut problems = Vec::new();
+    // Every clip, so files without pictures are covered too.
+    for (index, clip) in clips().iter().enumerate() {
+        let path = copy_clip("remove_pictures", index, clip);
+        let before = std::fs::read(&path).expect("copy is readable");
+        let fields_before = fields(&path);
+
+        if let Err(err) = remove_pictures(&path) {
+            problems.push(format!("{clip}: {err}"));
+            continue;
+        }
+        let pictures_left = read_flac(&path).expect("file is readable").pictures.len();
+        if pictures_left != 0 {
+            problems.push(format!("{clip}: {pictures_left} pictures left"));
+        }
+        if fields(&path) != fields_before {
+            problems.push(format!("{clip}: fields changed"));
+        }
+        let after = std::fs::read(&path).expect("file is readable");
+        if let Some(damage) = damage(&before, &after, &may_change) {
+            problems.push(format!("{clip}: {damage}"));
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "{} problems:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+#[test]
+fn unreadable_files_are_errors() {
+    let missing = Path::new(env!("CARGO_TARGET_TMPDIR")).join("no such file.flac");
+    let not_flac = Path::new(env!("CARGO_TARGET_TMPDIR")).join("not a flac either.flac");
+    std::fs::write(&not_flac, "plain text").expect("temporary folder is writable");
+    for path in [&missing, &not_flac] {
+        assert!(picture_data(path, 0).is_err(), "{}", path.display());
+        assert!(remove_pictures(path).is_err(), "{}", path.display());
+    }
+}

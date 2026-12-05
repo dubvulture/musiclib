@@ -58,6 +58,8 @@ mod ffi {
         fn version() -> String;
         fn read_flac(path: &[u8]) -> Result<FlacInfo>;
         fn write_flac(path: &[u8], changes: &[FieldChange]) -> Result<()>;
+        fn picture_data(path: &[u8], index: usize) -> Result<Vec<u8>>;
+        fn remove_pictures(path: &[u8]) -> Result<()>;
     }
 }
 
@@ -85,6 +87,26 @@ pub fn read_flac(path: &Path) -> Result<FlacInfo, cxx::Exception> {
 /// every change is valid.
 pub fn write_flac(path: &Path, changes: &[FieldChange]) -> Result<(), cxx::Exception> {
     ffi::write_flac(path.as_os_str().as_bytes(), changes)
+}
+
+/// Bytes of the `index`-th embedded picture, counted as in [`FlacInfo::pictures`].
+///
+/// # Errors
+///
+/// Fails if `path` contains a NUL byte or is not a readable FLAC file, or if the
+/// file has no picture at `index`.
+pub fn picture_data(path: &Path, index: usize) -> Result<Vec<u8>, cxx::Exception> {
+    ffi::picture_data(path.as_os_str().as_bytes(), index)
+}
+
+/// Removes every embedded picture from a FLAC file.
+///
+/// # Errors
+///
+/// Fails if `path` contains a NUL byte or is not a readable FLAC file, or if
+/// saving fails.
+pub fn remove_pictures(path: &Path) -> Result<(), cxx::Exception> {
+    ffi::remove_pictures(path.as_os_str().as_bytes())
 }
 
 #[cfg(test)]
