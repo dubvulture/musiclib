@@ -5,6 +5,7 @@
 namespace shim {
 
 // Defined in the generated lib.rs.h, which includes this header.
+struct FieldChange;
 struct FlacInfo;
 
 /// @brief Version of the TagLib library loaded at run time.
@@ -14,5 +15,13 @@ rust::String version();
 /// @param path File path as raw bytes.
 /// @throws std::runtime_error If the path contains a NUL byte or the file is not a readable FLAC.
 FlacInfo read_flac(rust::Slice<rust::u8 const> path);
+
+/// @brief Applies `changes` to the Vorbis comments of a FLAC file; a change with no values removes
+/// its key.
+/// @param path File path as raw bytes.
+/// @throws std::invalid_argument If a key is not a valid Vorbis comment key or a value is empty.
+/// @throws std::runtime_error If the path, a key or a value contains a NUL byte, the file is not a
+///         readable FLAC, or it cannot be saved.
+void write_flac(rust::Slice<rust::u8 const> path, rust::Slice<FieldChange const> changes);
 
 } // namespace shim

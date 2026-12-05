@@ -35,6 +35,19 @@ std::string asStdString(rust::Slice<rust::u8 const> s)
 
     return std::string(reinterpret_cast<char const*>(s.data()), s.size());
 }
+
+/// @brief Converts a Rust string to a UTF-8 TagLib string.
+/// @throws std::runtime_error If the string contains a NUL byte.
+TagLib::String asTagLibString(rust::String const& s)
+{
+    if (std::find(s.begin(), s.end(), '\0') != s.end()) {
+        throw std::runtime_error("NUL byte in key or value " + std::string(s));
+    }
+
+    // Via std::string: TagLib's char* constructor reads up to a NUL, and rust::String has none.
+    auto const tmp = std::string(s.data(), s.size());
+    return TagLib::String(tmp, TagLib::String::Type::UTF8);
+}
 } // namespace
 
 rust::String version()
@@ -99,6 +112,38 @@ FlacInfo read_flac(rust::Slice<rust::u8 const> path)
     info.audio.duration_ms = audioProps->lengthInMilliseconds();
 
     return info;
+}
+
+void write_flac(rust::Slice<rust::u8 const> path, rust::Slice<FieldChange const> changes)
+{
+    auto const name = asStdString(path);
+    auto file = TagLib::FLAC::File(name.c_str());
+    if (!file.isValid()) {
+        throw std::runtime_error("Invalid file " + name);
+    }
+    auto* comment = file.xiphComment(true);
+    if (comment == nullptr) {
+        throw std::runtime_error("Cannot create comments for " + name);
+    }
+    // Edits stay in memory until save(), so a throw below leaves the file untouched.
+    for (auto const& [key, values] : changes) {
+        auto const tlKey = asTagLibString(key);
+        if (!comment->checkKey(tlKey)) {
+            throw std::invalid_argument("Invalid key: " + std::string(key));
+        }
+        comment->removeFields(tlKey);
+        for (auto const& value : values) {
+            // addField() would drop an empty value without telling.
+            if (value.empty()) {
+                throw std::invalid_argument("Key should not have empty value: " + std::string(key));
+            }
+            auto const tlValue = asTagLibString(value);
+            comment->addField(tlKey, tlValue, false); // false: append, keeping every value
+        }
+    }
+    if (!file.save()) {
+        throw std::runtime_error("Could not save FLAC file " + name);
+    }
 }
 
 } // namespace shim

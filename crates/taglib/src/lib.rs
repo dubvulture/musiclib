@@ -2,13 +2,20 @@
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-pub use ffi::{Audio, Field, FlacInfo, Picture};
+pub use ffi::{Audio, Field, FieldChange, FlacInfo, Picture};
 
 #[cxx::bridge(namespace = "shim")]
 mod ffi {
     /// One Vorbis comment key, upper-cased by TagLib, with its values in file order.
     #[derive(Debug)]
     struct Field {
+        key: String,
+        values: Vec<String>,
+    }
+
+    /// Sets `key` to `values`, replacing its current values; empty `values` removes the key.
+    #[derive(Debug)]
+    struct FieldChange {
         key: String,
         values: Vec<String>,
     }
@@ -50,6 +57,7 @@ mod ffi {
 
         fn version() -> String;
         fn read_flac(path: &[u8]) -> Result<FlacInfo>;
+        fn write_flac(path: &[u8], changes: &[FieldChange]) -> Result<()>;
     }
 }
 
@@ -65,6 +73,18 @@ pub fn version() -> String {
 /// Fails if `path` contains a NUL byte or is not a readable FLAC file.
 pub fn read_flac(path: &Path) -> Result<FlacInfo, cxx::Exception> {
     ffi::read_flac(path.as_os_str().as_bytes())
+}
+
+/// Applies `changes` to the Vorbis comments of a FLAC file.
+///
+/// # Errors
+///
+/// Fails if `path` contains a NUL byte or is not a readable FLAC file, if a key
+/// is invalid (empty, non-ASCII or containing `=`), if a key or value contains a
+/// NUL byte or a value is empty, or if saving fails. Nothing is written unless
+/// every change is valid.
+pub fn write_flac(path: &Path, changes: &[FieldChange]) -> Result<(), cxx::Exception> {
+    ffi::write_flac(path.as_os_str().as_bytes(), changes)
 }
 
 #[cfg(test)]
