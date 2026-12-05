@@ -8,6 +8,18 @@
   font-size: calc(var(--pico-font-size) * var(--font-scale));
 }
 
+/* The title in the menu links home but looks like a title. */
+.brand {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Pico gives submit buttons a bottom margin, and its rule removing it in the
+   menu loses on specificity, which lifts Log out above the title's line. */
+nav [type="submit"] {
+  margin-bottom: 0;
+}
+
 /* Cover sizes divide by --font-scale so smaller text leaves them unchanged. */
 .albums {
   display: grid;
