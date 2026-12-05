@@ -7,6 +7,7 @@ namespace shim {
 // Defined in the generated lib.rs.h, which includes this header.
 struct FieldChange;
 struct FlacInfo;
+struct NewPicture;
 
 /// @brief Version of the TagLib library loaded at run time.
 rust::String version();
@@ -29,6 +30,20 @@ void write_flac(rust::Slice<rust::u8 const> path, rust::Slice<FieldChange const>
 /// @throws std::out_of_range If the file has no picture at `index`.
 /// @throws std::runtime_error If the path contains a NUL byte or the file is not a readable FLAC.
 rust::Vec<rust::u8> picture_data(rust::Slice<rust::u8 const> path, rust::usize index);
+
+/// @brief The `index`-th embedded picture as a FLAC PICTURE block, metadata and bytes, as
+/// add_pictures() takes it back.
+/// @param path File path as raw bytes.
+/// @throws std::out_of_range If the file has no picture at `index`.
+/// @throws std::runtime_error If the path contains a NUL byte or the file is not a readable FLAC.
+rust::Vec<rust::u8> picture_block(rust::Slice<rust::u8 const> path, rust::usize index);
+
+/// @brief Adds `pictures` to a FLAC file, after those it has.
+/// @param path File path as raw bytes.
+/// @throws std::invalid_argument If a block is not a FLAC PICTURE block; nothing is added then.
+/// @throws std::runtime_error If the path contains a NUL byte, the file is not a readable FLAC, or
+///         it cannot be saved.
+void add_pictures(rust::Slice<rust::u8 const> path, rust::Slice<NewPicture const> pictures);
 
 /// @brief Removes every embedded picture from a FLAC file, in PICTURE blocks or in the comments.
 /// A file without pictures is left untouched.

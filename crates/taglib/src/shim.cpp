@@ -10,8 +10,10 @@
 
 #include <algorithm>
 #include <iterator>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace shim {
 
@@ -47,6 +49,15 @@ TagLib::String asTagLibString(rust::String const& s)
     // Via std::string: TagLib's char* constructor reads up to a NUL, and rust::String has none.
     auto const tmp = std::string(s.data(), s.size());
     return TagLib::String(tmp, TagLib::String::Type::UTF8);
+}
+
+/// @brief Copies TagLib bytes into a Rust vector.
+rust::Vec<rust::u8> asRustBytes(TagLib::ByteVector const& bytes)
+{
+    rust::Vec<rust::u8> res{};
+    res.reserve(bytes.size());
+    std::copy(bytes.begin(), bytes.end(), std::back_inserter(res));
+    return res;
 }
 
 /// @brief Metadata of one picture, without its bytes.
@@ -85,6 +96,17 @@ public:
             all.append(comment->pictureList());
         }
         return all;
+    }
+
+    /// @brief The `index`-th picture, counted as in pictures().
+    /// @throws std::out_of_range If the file has no picture at `index`.
+    TagLib::FLAC::Picture const& picture(rust::usize index)
+    {
+        auto const all = pictures();
+        if (index >= all.size()) {
+            throw std::out_of_range("No picture at index " + std::to_string(index) + " in " + name);
+        }
+        return *all[index];
     }
 
     void save()
@@ -187,20 +209,45 @@ void write_flac(rust::Slice<rust::u8 const> path, rust::Slice<FieldChange const>
 rust::Vec<rust::u8> picture_data(rust::Slice<rust::u8 const> path, rust::usize index)
 {
     auto flac = FlacFile(path);
+    return asRustBytes(flac.picture(index).data());
+}
 
-    auto const pictures = flac.pictures();
-    if (index >= pictures.size()) {
-        throw std::out_of_range(
-            "No picture at index " + std::to_string(index) + " in " + flac.name
+rust::Vec<rust::u8> picture_block(rust::Slice<rust::u8 const> path, rust::usize index)
+{
+    auto flac = FlacFile(path);
+    return asRustBytes(flac.picture(index).render());
+}
+
+void add_pictures(rust::Slice<rust::u8 const> path, rust::Slice<NewPicture const> pictures)
+{
+    auto flac = FlacFile(path);
+
+    // Every block parsed before any is added, so a bad one leaves the file untouched.
+    std::vector<std::unique_ptr<TagLib::FLAC::Picture>> parsed{};
+    for (auto const& picture : pictures) {
+        auto const block = TagLib::ByteVector(
+            reinterpret_cast<char const*>(picture.block.data()),
+            static_cast<unsigned int>(picture.block.size())
         );
+        auto next = std::make_unique<TagLib::FLAC::Picture>();
+        if (!next->parse(block)) {
+            throw std::invalid_argument("Not a FLAC picture block, for " + flac.name);
+        }
+        parsed.push_back(std::move(next));
     }
-    auto const picture = pictures[index]->data();
-
-    rust::Vec<rust::u8> res{};
-    res.reserve(picture.size());
-    std::copy(picture.begin(), picture.end(), std::back_inserter(res));
-
-    return res;
+    auto* comment = flac.file.xiphComment(true);
+    if (comment == nullptr) {
+        throw std::runtime_error("Cannot create comments for " + flac.name);
+    }
+    // The file or the comment takes ownership of each picture it is given.
+    for (std::size_t i = 0; i < parsed.size(); ++i) {
+        if (pictures[i].in_comment) {
+            comment->addPicture(parsed[i].release());
+        } else {
+            flac.file.addPicture(parsed[i].release());
+        }
+    }
+    flac.save();
 }
 
 void remove_pictures(rust::Slice<rust::u8 const> path)

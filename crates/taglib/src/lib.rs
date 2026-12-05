@@ -2,7 +2,7 @@
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-pub use ffi::{Audio, Field, FieldChange, FlacInfo, Picture};
+pub use ffi::{Audio, Field, FieldChange, FlacInfo, NewPicture, Picture};
 
 #[cxx::bridge(namespace = "shim")]
 mod ffi {
@@ -37,6 +37,15 @@ mod ffi {
         in_comment: bool,
     }
 
+    /// A picture to embed, as [`picture_block`] returns it.
+    #[derive(Debug)]
+    struct NewPicture {
+        /// A FLAC PICTURE block: picture type, MIME type, description, size and bytes.
+        block: Vec<u8>,
+        /// Goes in a `METADATA_BLOCK_PICTURE` comment rather than a PICTURE block.
+        in_comment: bool,
+    }
+
     /// The audio, from STREAMINFO.
     #[derive(Debug)]
     struct Audio {
@@ -62,6 +71,8 @@ mod ffi {
         fn read_flac(path: &[u8]) -> Result<FlacInfo>;
         fn write_flac(path: &[u8], changes: &[FieldChange]) -> Result<()>;
         fn picture_data(path: &[u8], index: usize) -> Result<Vec<u8>>;
+        fn picture_block(path: &[u8], index: usize) -> Result<Vec<u8>>;
+        fn add_pictures(path: &[u8], pictures: &[NewPicture]) -> Result<()>;
         fn remove_pictures(path: &[u8]) -> Result<()>;
     }
 }
@@ -100,6 +111,31 @@ pub fn write_flac(path: &Path, changes: &[FieldChange]) -> Result<(), cxx::Excep
 /// file has no picture at `index`.
 pub fn picture_data(path: &Path, index: usize) -> Result<Vec<u8>, cxx::Exception> {
     ffi::picture_data(path.as_os_str().as_bytes(), index)
+}
+
+/// The `index`-th embedded picture as a FLAC PICTURE block, counted as in
+/// [`FlacInfo::pictures`]: what [`add_pictures`] needs to put it back.
+///
+/// # Errors
+///
+/// Fails if `path` contains a NUL byte or is not a readable FLAC file, or if the
+/// file has no picture at `index`.
+pub fn picture_block(path: &Path, index: usize) -> Result<Vec<u8>, cxx::Exception> {
+    ffi::picture_block(path.as_os_str().as_bytes(), index)
+}
+
+/// Adds `pictures` to a FLAC file, after the pictures it has.
+///
+/// A picture that came from a `COVERART` comment goes back as a
+/// `METADATA_BLOCK_PICTURE` comment: TagLib writes no other kind.
+///
+/// # Errors
+///
+/// Fails if `path` contains a NUL byte or is not a readable FLAC file, if a
+/// block is not a FLAC PICTURE block, or if saving fails. Nothing is added
+/// unless every block is valid.
+pub fn add_pictures(path: &Path, pictures: &[NewPicture]) -> Result<(), cxx::Exception> {
+    ffi::add_pictures(path.as_os_str().as_bytes(), pictures)
 }
 
 /// Removes every embedded picture from a FLAC file, in PICTURE blocks or in

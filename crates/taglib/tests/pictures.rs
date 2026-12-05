@@ -1,16 +1,18 @@
 //! Embedded pictures, in PICTURE blocks or in the Vorbis comments:
 //! `picture_data` returns exactly the bytes mutagen recorded, and
-//! `remove_pictures` removes the pictures and nothing else.
+//! `remove_pictures` removes the pictures and nothing else, and
+//! `add_pictures` puts back what `picture_block` read.
 
 mod common;
 
 use std::path::Path;
 
 use common::{
-    PADDING, PICTURE, VORBIS_COMMENT, clips, copy_clip, damage, fields, manifest, testdata,
+    PADDING, PICTURE, VORBIS_COMMENT, clips, copy_clip, damage, fields, manifest, pictures,
+    testdata,
 };
 use sha2::{Digest, Sha256};
-use taglib::{picture_data, read_flac, remove_pictures};
+use taglib::{NewPicture, add_pictures, picture_block, picture_data, read_flac, remove_pictures};
 
 #[test]
 fn every_picture_matches_the_manifest() {
@@ -105,12 +107,53 @@ fn removing_pictures_keeps_everything_else() {
 }
 
 #[test]
+fn removed_pictures_come_back_from_their_blocks() {
+    let mut checked = 0;
+    for (index, clip) in clips().iter().enumerate() {
+        let path = copy_clip("add_pictures", index, clip);
+        let info = read_flac(&path).expect("copy is readable");
+        if info.pictures.is_empty() {
+            continue;
+        }
+        let (pictures_before, fields_before) = (pictures(&path), fields(&path));
+        let blocks: Vec<NewPicture> = (info.pictures.iter().enumerate())
+            .map(|(index, picture)| NewPicture {
+                block: picture_block(&path, index).expect("listed picture is readable"),
+                in_comment: picture.in_comment,
+            })
+            .collect();
+
+        remove_pictures(&path).expect("pictures are removable");
+        add_pictures(&path, &blocks).expect("blocks are valid");
+        assert_eq!(pictures(&path), pictures_before, "{clip}");
+        assert_eq!(fields(&path), fields_before, "{clip}");
+        checked += 1;
+    }
+    assert!(checked > 0, "test data has pictures");
+}
+
+#[test]
+fn a_bad_block_adds_nothing() {
+    let clip = &clips()[0];
+    let path = copy_clip("bad_block", 0, clip);
+    let before = std::fs::read(&path).expect("copy is readable");
+    let bad = NewPicture {
+        block: b"not a picture".to_vec(),
+        in_comment: false,
+    };
+    assert!(add_pictures(&path, &[bad]).is_err());
+    assert_eq!(std::fs::read(&path).expect("copy is readable"), before);
+}
+
+#[test]
 fn unreadable_files_are_errors() {
     let missing = Path::new(env!("CARGO_TARGET_TMPDIR")).join("no such file.flac");
     let not_flac = Path::new(env!("CARGO_TARGET_TMPDIR")).join("not a flac either.flac");
     std::fs::write(&not_flac, "plain text").expect("temporary folder is writable");
     for path in [&missing, &not_flac] {
         assert!(picture_data(path, 0).is_err(), "{}", path.display());
+        assert!(picture_block(path, 0).is_err(), "{}", path.display());
+        assert!(add_pictures(path, &[]).is_err(), "{}", path.display());
         assert!(remove_pictures(path).is_err(), "{}", path.display());
     }
 }
