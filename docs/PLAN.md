@@ -133,8 +133,8 @@ Rejected:
    |---|---|
    | FLAC audio | re-encode |
    | Profile | re-encode (whole target) |
-   | Tags only | retag the output in place |
-   | FLAC path | move the output |
+   | Tags only | retag the output, through a copy renamed into place |
+   | FLAC path | move the output: one elsewhere made from the same audio and profile |
    | Output without FLAC | orphan; delete only after confirmation |
 
    - A sync run is idempotent. After a restart, rerunning it resumes where it stopped.
@@ -252,6 +252,10 @@ Each step ends with its tests passing.
      - `ffmpeg`'s own AAC at 256 kbps scores below FDK on rock and electronic (−0.14 mean), which the metric can tell apart there; above 192 kbps it cannot rank FDK settings on classical.
    - fdkaac profile and `MUSICLIB_SYNC`.
    - Sync plan ("X encode, Y retag, Z move, W orphans") → confirm → run, with htmx-polled progress.
+     - Planned from the index, so a rescan comes first if files changed outside the app. The run reads each FLAC it encodes or retags afresh.
+     - Orphans are listed with a checkbox each; only ticked ones are deleted. Other files in a mirror are left alone.
+     - Each library `folder.jpg` is copied with its modification time, so size and time tell a current copy.
+     - Encodes run on `WORKERS` threads (default: cores − 1). Hidden files an interrupted run left are removed, and so are folders left empty.
 10. **Docker image + compose**, smoke-tested against `./testdata`. README. **Review stop.**
 
 **Later:**

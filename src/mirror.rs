@@ -9,7 +9,6 @@
 //!
 //! TODO: only `fdkaac` profiles, which write MP4, exist so far; the Opus and
 //! MP3 profiles bring an encoder and a tag writer each.
-#![cfg_attr(not(test), expect(dead_code, reason = "the mirror sync will use it"))]
 
 use std::fmt;
 use std::fs::{self, File};
@@ -130,7 +129,7 @@ impl fmt::Display for SyncTag {
 /// The file is made under a hidden name beside `output` and renamed into
 /// place only once encoded, tagged and synced to disk, so a failed encode or
 /// a crash leaves the old file, or none, never half a file. A crash can leave
-/// the hidden file behind; the next encode of the same file replaces it.
+/// the hidden file behind; the next sync of the target removes it.
 ///
 /// # Errors
 ///
@@ -139,6 +138,86 @@ impl fmt::Display for SyncTag {
 /// in place. `output` is then as it was.
 pub fn encode(source: &Path, profile: &Profile, output: &Path) -> anyhow::Result<()> {
     let flac = taglib::read_flac(source).with_context(|| format!("read {}", source.display()))?;
+    let (items, sync) = mirror_items(&flac, profile);
+    let folder = output.parent().context("check the output is in a folder")?;
+    let partial = hidden(output, PARTIAL_ENCODE)?;
+    let made = (|| -> anyhow::Result<()> {
+        fs::create_dir_all(folder).context("create the output's folder")?;
+        run_encoder(source, &flac.audio, profile, &partial)?;
+        finish(&partial, output, &items, &sync)
+    })();
+    if made.is_err() {
+        // Best effort, as in `write::rewrite`.
+        let _ = fs::remove_file(&partial);
+    }
+    made.with_context(|| format!("encode {} to {}", source.display(), output.display()))
+}
+
+/// Rewrites the tags of the mirror file at `output` from the FLAC at
+/// `source`, through a copy renamed into place, as `encode` does.
+///
+/// Returns `false`, changing nothing, when the file was not made from the
+/// FLAC's current audio with `profile`: the FLAC changed since the sync was
+/// planned, and the file needs encoding instead.
+///
+/// # Errors
+///
+/// When either file cannot be read, or the copy cannot be tagged or put in
+/// place. `output` is then as it was.
+pub fn retag(source: &Path, profile: &Profile, output: &Path) -> anyhow::Result<bool> {
+    let flac = taglib::read_flac(source).with_context(|| format!("read {}", source.display()))?;
+    let (items, sync) = mirror_items(&flac, profile);
+    let wanted = SyncTag::parse(&sync).expect("a sync tag made here parses");
+    let made_from = read_sync(output)?;
+    if made_from.is_none_or(|tag| (tag.audio, tag.profile) != (wanted.audio, wanted.profile)) {
+        return Ok(false);
+    }
+    let partial = hidden(output, PARTIAL_RETAG)?;
+    // A copy, as TagLib saves in place and may move the audio: a crash
+    // mid-save would leave a broken file whose sync tag still reads fine.
+    let made = fs::copy(output, &partial)
+        .context("copy the mirror file")
+        .and_then(|_| finish(&partial, output, &items, &sync));
+    if made.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    made.with_context(|| format!("retag {}", output.display()))?;
+    Ok(true)
+}
+
+/// The sync tag of the mirror file at `path`, or `None` if it has none this
+/// app wrote.
+///
+/// # Errors
+///
+/// When the file cannot be read as MP4.
+pub fn read_sync(path: &Path) -> anyhow::Result<Option<SyncTag>> {
+    let items = taglib::read_mp4(path).with_context(|| format!("read {}", path.display()))?;
+    Ok((items.into_iter())
+        .find(|item| item.name == SYNC_ATOM)
+        .and_then(|item| SyncTag::parse(&item.values.concat())))
+}
+
+/// The suffixes of the hidden files a mirror file is made in, beside it, as
+/// `.<name><suffix>`. A crash can leave one behind; a sync removes them.
+pub const PARTIAL_ENCODE: &str = ".encoding";
+pub const PARTIAL_RETAG: &str = ".retagging";
+
+/// The hidden file beside `output` it is made in.
+fn hidden(output: &Path, suffix: &str) -> anyhow::Result<std::path::PathBuf> {
+    let mut name = std::ffi::OsString::from(".");
+    name.push(
+        output
+            .file_name()
+            .context("check the output names a file")?,
+    );
+    name.push(suffix);
+    Ok(output.with_file_name(name))
+}
+
+/// The items a mirror file of `flac` holds: the canonical fields, then the
+/// sync tag, which is also returned on its own.
+fn mirror_items(flac: &taglib::FlacInfo, profile: &Profile) -> (Vec<Mp4Item>, String) {
     let mut tags = Tags::default();
     for field in &flac.fields {
         for value in &field.values {
@@ -151,41 +230,28 @@ pub fn encode(source: &Path, profile: &Profile, output: &Path) -> anyhow::Result
         name: SYNC_ATOM.to_owned(),
         values: vec![sync.clone()],
     });
+    (items, sync)
+}
 
-    let folder = output.parent().context("check the output is in a folder")?;
-    let mut name = std::ffi::OsString::from(".");
-    name.push(
-        output
-            .file_name()
-            .context("check the output names a file")?,
+/// Tags the file at `partial`, checks the sync tag reads back, and renames it
+/// to `output` once it is on disk.
+fn finish(partial: &Path, output: &Path, items: &[Mp4Item], sync: &str) -> anyhow::Result<()> {
+    taglib::write_mp4(partial, items).context("tag the file")?;
+    let written = taglib::read_mp4(partial).context("read the file back")?;
+    ensure!(
+        (written.iter()).any(|item| item.name == SYNC_ATOM && item.values == [sync]),
+        "the file lost its sync tag"
     );
-    name.push(".encoding");
-    let partial = folder.join(name);
-
-    let made = (|| -> anyhow::Result<()> {
-        fs::create_dir_all(folder).context("create the output's folder")?;
-        run_encoder(source, &flac.audio, profile, &partial)?;
-        taglib::write_mp4(&partial, &items).context("tag the encoded file")?;
-        let written = taglib::read_mp4(&partial).context("read the encoded file back")?;
-        ensure!(
-            (written.iter()).any(|item| item.name == SYNC_ATOM && item.values == [sync.clone()]),
-            "the encoded file lost its sync tag"
-        );
-        // The file's data must be on disk before the rename makes it the
-        // output, and the rename itself lasts only once the folder is synced.
-        File::open(&partial)
-            .and_then(|file| file.sync_all())
-            .context("sync the encoded file")?;
-        fs::rename(&partial, output).context("put the encoded file in place")?;
-        File::open(folder)
-            .and_then(|folder| folder.sync_all())
-            .context("sync the folder")
-    })();
-    if made.is_err() {
-        // Best effort, as in `write::rewrite`.
-        let _ = fs::remove_file(&partial);
-    }
-    made.with_context(|| format!("encode {} to {}", source.display(), output.display()))
+    // The file's data must be on disk before the rename makes it the output,
+    // and the rename itself lasts only once the folder is synced.
+    File::open(partial)
+        .and_then(|file| file.sync_all())
+        .context("sync the file")?;
+    fs::rename(partial, output).context("put the file in place")?;
+    let folder = output.parent().context("check the output is in a folder")?;
+    File::open(folder)
+        .and_then(|folder| folder.sync_all())
+        .context("sync the folder")
 }
 
 /// Decodes `source` with `flac`, through `sox` when its audio is more than

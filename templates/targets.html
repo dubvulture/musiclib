@@ -35,6 +35,7 @@
     <small>Folder <code>{{ folder }}</code>, settings <code>{{ manifest.profile.hash() }}</code>
       {%- if !manifest.history.is_empty() %}, {{ manifest.history.len() }} earlier setting{{ manifest.history.len()|pluralize }} still used by some files{% endif %}.</small>
     <button type="submit" class="quiet">Save</button>
+    <a href="/targets/sync?folder={{ folder|urlencode }}" role="button" class="quiet">Sync…</a>
   </form>
 </article>
   {% endif %}

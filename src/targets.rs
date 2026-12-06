@@ -96,7 +96,7 @@ pub struct Manifest {
 }
 
 impl Manifest {
-    fn new(name: String, profile: Profile) -> Self {
+    pub(crate) fn new(name: String, profile: Profile) -> Self {
         Self {
             version: 1,
             name,
@@ -107,7 +107,7 @@ impl Manifest {
 
     /// Makes `profile` the settings for new files, keeping the old ones in
     /// the history until no file uses them.
-    fn set_profile(&mut self, profile: Profile) {
+    pub(crate) fn set_profile(&mut self, profile: Profile) {
         if profile == self.profile {
             return;
         }
@@ -118,7 +118,7 @@ impl Manifest {
     }
 }
 
-fn read_manifest(folder: &Path) -> anyhow::Result<Manifest> {
+pub(crate) fn read_manifest(folder: &Path) -> anyhow::Result<Manifest> {
     let text = fs::read_to_string(folder.join(MANIFEST)).context("read the manifest")?;
     let manifest: Manifest = toml::from_str(&text).context("parse the manifest")?;
     ensure!(
@@ -131,7 +131,7 @@ fn read_manifest(folder: &Path) -> anyhow::Result<Manifest> {
 
 /// Writes the manifest of the target in `folder` under a hidden name, then
 /// renames it into place, so a crash leaves the old manifest or the new one.
-fn write_manifest(folder: &Path, manifest: &Manifest) -> anyhow::Result<()> {
+pub(crate) fn write_manifest(folder: &Path, manifest: &Manifest) -> anyhow::Result<()> {
     let text = toml::to_string(manifest).context("serialize the manifest")?;
     let partial = folder.join(format!("{MANIFEST}.writing"));
     let written = fs::write(&partial, text)
@@ -204,7 +204,7 @@ pub fn discover(mirrors: &Path) -> anyhow::Result<Vec<Folder>> {
 
 /// Checks that `folder` can name a new folder in the mirrors folder: one path
 /// segment, which discovery would not take for litter.
-fn check_folder_name(folder: &str) -> anyhow::Result<()> {
+pub(crate) fn check_folder_name(folder: &str) -> anyhow::Result<()> {
     ensure!(!folder.is_empty(), "the folder name is empty");
     ensure!(
         !folder.contains(['/', '\0']),

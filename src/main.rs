@@ -12,6 +12,7 @@ mod mirror;
 mod moves;
 mod problems;
 mod scan;
+mod sync;
 mod targets;
 mod write;
 
@@ -47,6 +48,10 @@ pub struct AppState {
     mirrors_dir: PathBuf,
     /// The running or last library scan, for the scan page.
     scan: scan::Progress,
+    /// The running or last mirror sync, for the sync page.
+    sync: sync::Progress,
+    /// How many files a sync encodes at once, from `WORKERS`.
+    workers: usize,
 }
 
 impl AppState {
@@ -67,6 +72,10 @@ impl AppState {
             library_dir,
             mirrors_dir: PathBuf::from("/mirrors"),
             scan: scan::Progress::default(),
+            sync: sync::Progress::default(),
+            // One core left for the app and the NAS.
+            workers: std::thread::available_parallelism()
+                .map_or(1, |cores| cores.get().saturating_sub(1).max(1)),
         }
     }
 }
@@ -103,6 +112,8 @@ pub fn app(state: AppState) -> Router {
         .route("/targets", get(targets::view))
         .route("/targets/new", post(targets::create))
         .route("/targets/save", post(targets::update))
+        .route("/targets/sync", get(sync::preview).post(sync::start))
+        .route("/sync", get(sync::status))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_login,
@@ -215,6 +226,11 @@ async fn main() -> anyhow::Result<()> {
     let mut state = AppState::new(&secret_key, &admin_password, db, library_dir);
     // Optional: without it, the mirrors page says the folder cannot be listed.
     state.mirrors_dir = env_path("MIRRORS_DIR", "/mirrors");
+    if let Ok(workers) = std::env::var("WORKERS") {
+        state.workers = (workers.parse::<usize>().ok())
+            .filter(|&workers| workers > 0)
+            .with_context(|| format!("WORKERS {workers:?} is not a positive number"))?;
+    }
     axum::serve(listener, app(state))
         .with_graceful_shutdown(stop)
         .await

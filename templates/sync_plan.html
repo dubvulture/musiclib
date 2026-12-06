@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+
+{% block title %}Sync {{ name }}{% endblock %}
+
+{% block content %}
+<h1>Sync {{ name }}</h1>
+<p>
+  Folder <code>{{ folder }}</code>, settings <code>{{ profile }}</code>. Planned
+  from the index: if files changed outside the app, rescan the library first.
+</p>
+
+{# Each list shows its first 100 entries: a first sync encodes every track. #}
+<ul>
+  <li>{{ plan.in_sync }} file{{ plan.in_sync|pluralize }} in sync</li>
+  <li>
+    {{ plan.encode.len() }} to encode
+    {% if !plan.encode.is_empty() %}
+    <details><summary>Show</summary><ul>
+      {% for encode in plan.encode.iter().take(100) %}<li><code>{{ encode.job.output }}</code>: {{ encode.why }}</li>{% endfor %}
+      {% if plan.encode.len() > 100 %}<li>and {{ plan.encode.len() - 100 }} more</li>{% endif %}
+    </ul></details>
+    {% endif %}
+  </li>
+  <li>
+    {{ plan.retag.len() }} to retag
+    {% if !plan.retag.is_empty() %}
+    <details><summary>Show</summary><ul>
+      {% for job in plan.retag.iter().take(100) %}<li><code>{{ job.output }}</code></li>{% endfor %}
+      {% if plan.retag.len() > 100 %}<li>and {{ plan.retag.len() - 100 }} more</li>{% endif %}
+    </ul></details>
+    {% endif %}
+  </li>
+  <li>
+    {{ plan.moves.len() }} to move
+    {% if !plan.moves.is_empty() %}
+    <details><summary>Show</summary><ul>
+      {% for planned in plan.moves.iter().take(100) %}<li><code>{{ planned.from }}</code> → <code>{{ planned.job.output }}</code>{% if planned.retag %}, then retag{% endif %}</li>{% endfor %}
+      {% if plan.moves.len() > 100 %}<li>and {{ plan.moves.len() - 100 }} more</li>{% endif %}
+    </ul></details>
+    {% endif %}
+  </li>
+  <li>
+    {{ plan.covers.len() }} folder.jpg to copy
+    {% if !plan.covers.is_empty() %}
+    <details><summary>Show</summary><ul>
+      {% for job in plan.covers.iter().take(100) %}<li><code>{{ job.output }}</code></li>{% endfor %}
+      {% if plan.covers.len() > 100 %}<li>and {{ plan.covers.len() - 100 }} more</li>{% endif %}
+    </ul></details>
+    {% endif %}
+  </li>
+  {% if !plan.leftovers.is_empty() %}
+  <li>{{ plan.leftovers.len() }} file{{ plan.leftovers.len()|pluralize }} left by an interrupted sync, to remove</li>
+  {% endif %}
+</ul>
+
+<form method="post" action="/targets/sync">
+  <input type="hidden" name="folder" value="{{ folder }}">
+  {% if !plan.orphans.is_empty() %}
+  <h2>Files with no FLAC</h2>
+  <p>
+    {{ plan.orphans.len() }} file{{ plan.orphans.len()|pluralize }} in this mirror
+    {{ plan.orphans.len()|pluralize("matches", "match") }} no FLAC or library
+    folder. They are kept unless ticked; ticked ones are deleted.
+  </p>
+  {% for orphan in plan.orphans %}
+  <label><input type="checkbox" name="delete" value="{{ orphan }}"> <code>{{ orphan }}</code></label>
+  {% endfor %}
+  {% endif %}
+  {% if plan.is_done() && plan.orphans.is_empty() %}
+  <p>Nothing to do: the mirror is in sync.</p>
+  {% else %}
+  <button type="submit">Sync</button>
+  {% endif %}
+</form>
+<p><a href="/targets">Mirrors</a></p>
+{% endblock %}

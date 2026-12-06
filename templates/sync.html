@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}Sync{% endblock %}
+
+{% block content %}
+<h1>Mirror sync</h1>
+{# As on the scan page: htmx polls while the sync runs, and a finished sync
+   renders #sync without the trigger, which stops the polling. #}
+<section id="sync"{% if running() %} hx-get="/sync" hx-trigger="every 1s" hx-select="#sync" hx-swap="outerHTML"{% endif %}>
+  {% match state %}
+  {% when SyncState::Idle %}
+  <p>No sync since the app started.</p>
+  {% when SyncState::Running with { target, done, total } %}
+  <p>Syncing <code>{{ target }}</code>: {{ done }} of {{ total }}.</p>
+  <progress value="{{ done }}" max="{{ total }}"></progress>
+  {% when SyncState::Done with { target, summary } %}
+  <p>
+    Synced <code>{{ target }}</code>: {{ summary.encoded }} encoded,
+    {{ summary.retagged }} retagged, {{ summary.moved }} moved,
+    {{ summary.covers }} folder.jpg copied and {{ summary.deleted }} deleted, in
+    {% if summary.seconds < 1.0 %}under a second{% else %}{{ "{:.1}"|format(summary.seconds) }} s{% endif %}.
+    {% if summary.pruned > 0 %}{{ summary.pruned }} earlier setting{{ summary.pruned|pluralize }} no file uses left the history.{% endif %}
+  </p>
+    {% if !summary.failures.is_empty() %}
+  <details open>
+    {% let count = summary.failures.len() %}
+    <summary>{{ count }} file{{ count|pluralize }} failed; the next sync tries {{ count|pluralize("it", "them") }} again</summary>
+    <ul>
+      {% for (path, reason) in summary.failures %}
+      <li><code>{{ path }}</code>: {{ reason }}</li>
+      {% endfor %}
+    </ul>
+  </details>
+    {% endif %}
+  {% when SyncState::Failed with { target, error } %}
+  <p>The sync of <code>{{ target }}</code> stopped: {{ error }}</p>
+  {% endmatch %}
+</section>
+<p><a href="/targets">Mirrors</a></p>
+{% endblock %}
