@@ -12,6 +12,7 @@ mod mirror;
 mod moves;
 mod problems;
 mod scan;
+mod targets;
 mod write;
 
 use std::path::PathBuf;
@@ -42,6 +43,8 @@ pub struct AppState {
     db: db::Db,
     /// Root of the FLAC library; index paths are relative to it.
     library_dir: PathBuf,
+    /// The folder holding one folder per mirror target, from `MIRRORS_DIR`.
+    mirrors_dir: PathBuf,
     /// The running or last library scan, for the scan page.
     scan: scan::Progress,
 }
@@ -62,6 +65,7 @@ impl AppState {
             cookie_key: Key::from(&digest),
             db,
             library_dir,
+            mirrors_dir: PathBuf::from("/mirrors"),
             scan: scan::Progress::default(),
         }
     }
@@ -96,6 +100,9 @@ pub fn app(state: AppState) -> Router {
         .route("/covers/run", post(covers::run))
         .route("/history", get(journal::history))
         .route("/history/{id}/undo", post(journal::undo))
+        .route("/targets", get(targets::view))
+        .route("/targets/new", post(targets::create))
+        .route("/targets/save", post(targets::update))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_login,
@@ -205,7 +212,9 @@ async fn main() -> anyhow::Result<()> {
             _ = tokio::signal::ctrl_c() => {}
         }
     };
-    let state = AppState::new(&secret_key, &admin_password, db, library_dir);
+    let mut state = AppState::new(&secret_key, &admin_password, db, library_dir);
+    // Optional: without it, the mirrors page says the folder cannot be listed.
+    state.mirrors_dir = env_path("MIRRORS_DIR", "/mirrors");
     axum::serve(listener, app(state))
         .with_graceful_shutdown(stop)
         .await

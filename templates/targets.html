@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+
+{% block title %}Mirrors{% endblock %}
+
+{% block content %}
+<h1>Mirrors</h1>
+{% if let Some(error) = error %}
+<p>The mirrors folder cannot be listed: {{ error }}</p>
+{% else %}
+<p>
+  Each folder in <code>{{ mirrors }}</code> can hold a mirror of the library in
+  another format, kept in sync with it. Changing a mirror's settings re-encodes
+  all its files at the next sync.
+</p>
+
+<h2>Targets</h2>
+{% for entry in folders %}
+  {% if let Folder::Target { folder, manifest } = entry %}
+<article>
+  <form method="post" action="/targets/save">
+    <input type="hidden" name="folder" value="{{ folder }}">
+    <label>Name <input name="name" value="{{ manifest.name }}" required></label>
+    <label>Settings
+      <select name="preset">
+        {% let current = self.preset_of(&manifest.profile) %}
+        {% if current.is_none() %}
+        {# Settings edited by hand into the manifest: kept unless a preset is chosen. #}
+        <option value="" selected>Custom: {{ manifest.profile.encoder }} {{ manifest.profile.args|join(" ") }}</option>
+        {% endif %}
+        {% for preset in presets %}
+        <option value="{{ preset.id }}"{% if current == Some(preset.id) %} selected{% endif %}>{{ preset.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <small>Folder <code>{{ folder }}</code>, settings <code>{{ manifest.profile.hash() }}</code>
+      {%- if !manifest.history.is_empty() %}, {{ manifest.history.len() }} earlier setting{{ manifest.history.len()|pluralize }} still used by some files{% endif %}.</small>
+    <button type="submit" class="quiet">Save</button>
+  </form>
+</article>
+  {% endif %}
+{% endfor %}
+{% if self.count("target") == 0 %}
+<p>No mirrors yet.</p>
+{% endif %}
+
+{% if self.count("unmanaged") > 0 %}
+<h2>Unmanaged folders</h2>
+<p>
+  These folders have no settings, so they are not synced: perhaps mirrors whose
+  <code>.musiclib.toml</code> was lost. Adopting one keeps the files made with
+  the settings chosen, and re-encodes the others.
+</p>
+{% for entry in folders %}
+  {% if let Folder::Unmanaged { folder } = entry %}
+<article>
+  <form method="post" action="/targets/save">
+    <input type="hidden" name="folder" value="{{ folder }}">
+    <p><code>{{ folder }}</code></p>
+    <label>Name <input name="name" value="{{ folder }}" required></label>
+    <label>Settings
+      <select name="preset">
+        {% for preset in presets %}<option value="{{ preset.id }}">{{ preset.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit" class="quiet">Adopt</button>
+  </form>
+</article>
+  {% endif %}
+{% endfor %}
+{% endif %}
+
+{% if self.count("broken") > 0 %}
+<h2>Unreadable settings</h2>
+<p>These folders are not synced until their <code>.musiclib.toml</code> is fixed by hand.</p>
+<ul>
+  {% for entry in folders %}
+    {% if let Folder::Broken { folder, error } = entry %}
+  <li><code>{{ folder }}</code>: {{ error }}</li>
+    {% endif %}
+  {% endfor %}
+</ul>
+{% endif %}
+
+<h2>New mirror</h2>
+<form method="post" action="/targets/new">
+  <label>Name <input name="name" placeholder="AAC for phone" required></label>
+  <label>Folder <input name="folder" placeholder="aac" required>
+    <small>A new folder in <code>{{ mirrors }}</code>. It cannot be renamed later; the name can.</small>
+  </label>
+  <label>Settings
+    <select name="preset">
+      {% for preset in presets %}<option value="{{ preset.id }}">{{ preset.label }}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="submit">Create</button>
+</form>
+{% endif %}
+{% endblock %}

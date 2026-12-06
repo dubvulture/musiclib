@@ -101,6 +101,9 @@ Rejected:
      ```
 
    - The settings UI writes the manifest atomically (temp file + rename). The app finds targets by scanning `/mirrors/*/.musiclib.toml`.
+   - The settings page offers presets only: the settings the PEAQ comparison tested (VBR 5, CBR 256, CBR 320, each with `-w 20000 -G 2`). A manifest edited by hand keeps its settings until a preset is chosen.
+   - A new target gets a new folder, never an existing one. Its folder name is entered apart from its name: the name can change later, the folder cannot.
+   - The mirrors folder comes from `MIRRORS_DIR` (default `/mirrors`); a manifest of an unknown version, or one that does not parse, is listed and left alone.
    - Targets sync independently. A profile change re-encodes that target.
    - **History:** every profile hash in a sync tag (4.6) resolves to readable settings, either `[profile]` or a `[history]` entry. This shows how each file was made, even mid-re-encode. An entry is pruned once no file uses it.
    - **Unmanaged mirrors:** a `/mirrors` folder without a manifest is listed as "unmanaged". Re-adopting it means entering its settings again. Files whose sync tags match are kept, not re-encoded.
@@ -254,6 +257,8 @@ Each step ends with its tests passing.
 **Later:**
 - Bulk cleanup rules (normalize key spelling variants, strip junk, fix totals).
 - Opus/MP3 profiles.
+- A page to add and edit encoder presets.
+- Removing a target from the targets page. Until then, deleting its `.musiclib.toml` stops syncing it, and the folder shows as unmanaged.
 - Clipping: loud masters can decode above full scale after AAC encoding. A small gain cut before encoding, or ReplayGain tags, would prevent it.
 - MusicBrainz lookup.
 - Alpine.js or a grid editor.
