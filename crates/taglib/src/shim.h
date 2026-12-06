@@ -8,6 +8,7 @@ namespace shim {
 struct FieldChange;
 struct FlacInfo;
 struct NewPicture;
+struct Mp4Item;
 
 /// @brief Version of the TagLib library loaded at run time.
 rust::String version();
@@ -51,5 +52,20 @@ void add_pictures(rust::Slice<rust::u8 const> path, rust::Slice<NewPicture const
 /// @throws std::runtime_error If the path contains a NUL byte, the file is not a readable FLAC, or
 ///         it cannot be saved.
 void remove_pictures(rust::Slice<rust::u8 const> path);
+
+/// @brief Reads every item of an MP4 file's tag, in atom-name order, numbers and flags as text.
+/// Pictures and binary items are skipped.
+/// @param path File path as raw bytes.
+/// @throws std::runtime_error If the path contains a NUL byte or the file is not a readable MP4.
+rust::Vec<Mp4Item> read_mp4(rust::Slice<rust::u8 const> path);
+
+/// @brief Sets each item in `changes` to its values, typed by atom name; an item with no values is
+/// removed. Every other item is left alone.
+/// @param path File path as raw bytes.
+/// @throws std::invalid_argument If a name is not an atom name TagLib can save, or a `trkn`,
+///         `disk` or `cpil` value is malformed; nothing is written then.
+/// @throws std::runtime_error If the path, a name or a value contains a NUL byte, the file is not
+///         a readable MP4, or it cannot be saved.
+void write_mp4(rust::Slice<rust::u8 const> path, rust::Slice<Mp4Item const> changes);
 
 } // namespace shim

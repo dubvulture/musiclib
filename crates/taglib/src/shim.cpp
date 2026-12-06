@@ -4,15 +4,23 @@
 #include <taglib/flacfile.h>
 #include <taglib/flacpicture.h>
 #include <taglib/flacproperties.h>
+#include <taglib/mp4file.h>
+#include <taglib/mp4item.h>
+#include <taglib/mp4tag.h>
 #include <taglib/tstring.h>
 #include <taglib/tversionnumber.h>
 #include <taglib/xiphcomment.h>
 
 #include <algorithm>
+#include <charconv>
+#include <cstdint>
 #include <iterator>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace shim {
@@ -74,6 +82,102 @@ Picture asPicture(TagLib::FLAC::Picture const& picture, bool inComment)
     };
 }
 
+/// @brief An item with its values as text, as Mp4Item documents them; nothing for the types that
+/// have no text form: pictures, binary data, Apple's stem data and invalid items.
+std::optional<Mp4Item> asMp4Item(TagLib::String const& name, TagLib::MP4::Item const& item)
+{
+    Mp4Item res{
+        asRustString(name),
+        {},
+    };
+
+    switch (item.type()) {
+        case TagLib::MP4::Item::Type::StringList: {
+            for (auto const& string : item.toStringList()) {
+                res.values.push_back(asRustString(string));
+            }
+            break;
+        }
+        case TagLib::MP4::Item::Type::IntPair: {
+            auto const pair = item.toIntPair();
+            res.values = {std::to_string(pair.first) + "/" + std::to_string(pair.second)};
+            break;
+        }
+        case TagLib::MP4::Item::Type::Bool: {
+            res.values = {item.toBool() ? "1" : "0"};
+            break;
+        }
+        case TagLib::MP4::Item::Type::Byte: {
+            res.values = {std::to_string(item.toByte())};
+            break;
+        }
+        case TagLib::MP4::Item::Type::Int: {
+            res.values = {std::to_string(item.toInt())};
+            break;
+        }
+        case TagLib::MP4::Item::Type::UInt: {
+            res.values = {std::to_string(item.toUInt())};
+            break;
+        }
+        case TagLib::MP4::Item::Type::LongLong: {
+            res.values = {std::to_string(item.toLongLong())};
+            break;
+        }
+        default:
+            return std::nullopt;
+    }
+
+    return res;
+}
+
+/// @brief Checks that TagLib can save an atom named `name`: four Latin-1 characters, such as
+/// `©ART`, or a freeform `----:<mean>:<name>`. TagLib has no check of its own: it saves any other
+/// name as a malformed atom, and drops a malformed freeform name without a word.
+/// @throws std::invalid_argument If `name` is neither.
+void checkAtomName(TagLib::String const& name)
+{
+    auto const parts = name.split(":");
+    bool const freeform =
+        name.startsWith("----:") && parts.size() == 3 && !parts[1].isEmpty() && !parts[2].isEmpty();
+    bool const plain = name.size() == 4
+                    && !name.startsWith("----")
+                    && std::all_of(name.begin(), name.end(), [](wchar_t c) { return c <= 0xFF; });
+    if (!freeform && !plain) {
+        throw std::invalid_argument("Invalid MP4 atom name: " + name.to8Bit(true));
+    }
+}
+
+/// @brief The item of a `trkn` or `disk` atom from its value, "number/total".
+/// @throws std::invalid_argument If `value` is not of that form.
+TagLib::MP4::Item asIntPair(rust::String const& value)
+{
+    auto const fail = [&] {
+        throw std::invalid_argument("Expected \"number/total\", got: " + std::string(value));
+    };
+    // The whole range must be one number, not negative: from_chars stops at the first character it
+    // can't parse, and takes a minus sign.
+    auto const parse = [&](char const* first, char const* last) {
+        int number = -1;
+        auto const [end, error] = std::from_chars(first, last, number);
+        // TagLib saves each number as a 16-bit integer.
+        if (error != std::errc{}
+            || end != last
+            || number < 0
+            || number > std::numeric_limits<std::int16_t>::max()) {
+            fail();
+        }
+        return number;
+    };
+
+    auto const* first = value.data();
+    auto const* last = first + value.size();
+    auto const* slash = std::find(first, last, '/');
+    if (slash == last) {
+        fail();
+    }
+    return TagLib::MP4::Item(parse(first, slash), parse(slash + 1, last));
+}
+
 /// @brief A TagLib::FLAC::File wrapper guaranteed to be valid.
 class FlacFile
 {
@@ -118,6 +222,30 @@ public:
 
     std::string name;
     TagLib::FLAC::File file;
+};
+
+/// @brief A TagLib::MP4::File wrapper guaranteed to be valid.
+class Mp4File
+{
+public:
+    explicit Mp4File(rust::Slice<rust::u8 const> path)
+      : name(asStdString(path))
+      , file(name.c_str())
+    {
+        if (!file.isValid() || file.tag() == nullptr) {
+            throw std::runtime_error("Invalid file " + name);
+        }
+    }
+
+    void save()
+    {
+        if (!file.save()) {
+            throw std::runtime_error("Could not save MP4 file " + name);
+        }
+    }
+
+    std::string name;
+    TagLib::MP4::File file;
 };
 } // namespace
 
@@ -262,5 +390,60 @@ void remove_pictures(rust::Slice<rust::u8 const> path)
         comment->removeAllPictures();
     }
     flac.save();
+}
+
+rust::Vec<Mp4Item> read_mp4(rust::Slice<rust::u8 const> path)
+{
+    rust::Vec<Mp4Item> res{};
+
+    auto mp4 = Mp4File(path);
+    auto* tag = mp4.file.tag();
+    for (auto const& [name, item] : tag->itemMap()) {
+        auto maybeItem = asMp4Item(name, item);
+        if (maybeItem.has_value()) {
+            res.push_back(std::move(maybeItem.value()));
+        }
+    }
+
+    return res;
+}
+
+void write_mp4(rust::Slice<rust::u8 const> path, rust::Slice<Mp4Item const> changes)
+{
+    auto mp4 = Mp4File(path);
+    auto* tag = mp4.file.tag();
+
+    // Edits stay in memory until save(), so a throw below leaves the file untouched.
+    for (auto const& [key, values] : changes) {
+        auto const tlKey = asTagLibString(key);
+        checkAtomName(tlKey);
+        // TagLib saves a known atom by the type its name implies, not by the item's type: a text
+        // item under `trkn` would be saved as 0/0. Hence the typed items below.
+        if (values.empty()) {
+            tag->removeItem(tlKey);
+        } else if (key == "trkn" || key == "disk") {
+            if (values.size() > 1) {
+                throw std::invalid_argument("\"" + std::string(key) + "\" atom requires one value");
+            }
+            tag->setItem(tlKey, asIntPair(values[0]));
+        } else if (key == "cpil") {
+            auto const& value = values[0];
+            if (values.size() > 1) {
+                throw std::invalid_argument("\"cpil\" atom requires only one value");
+            }
+            if (value != "0" && value != "1") {
+                throw std::invalid_argument("\"cpil\" atom requires only 0 or 1 as a value");
+            }
+            tag->setItem(tlKey, TagLib::MP4::Item(value == "1"));
+        } else {
+            auto tlList = TagLib::StringList{};
+            for (auto const& value : values) {
+                tlList.append(asTagLibString(value));
+            }
+            tag->setItem(tlKey, tlList);
+        }
+    }
+
+    mp4.save();
 }
 } // namespace shim

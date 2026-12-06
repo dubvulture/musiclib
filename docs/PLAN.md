@@ -58,7 +58,7 @@ Rejected:
 
 - **Linking:** C++ shim + `cxx` bridge, linked dynamically to the system TagLib via `pkg-config`: 2.2.1 in the image (Alpine 3.25). The tests also pass on 2.0.2 and 2.3.2.
 - **FLAC:** all Xiph comment fields (multi-valued); pictures, in PICTURE blocks or in the comments (list, extract, remove); STREAMINFO MD5 (`FLAC::Properties::signature()`).
-- **MP4 (step 9, with the mirrors that need it):** item map with exact atom names, freeform included; remove `covr`.
+- **MP4 (step 9, with the mirrors that need it):** item map with exact atom names, freeform included. A write changes only the items it names, so the encoder's gapless info (`iTunSMPB`) stays. No picture handling: mirror files are encoded from plain audio and never hold art.
 - **Rules:** each call opens, works and closes; no TagLib object crosses threads. Strings are UTF-8. Errors come back as `Result`.
 - **Key case (accepted):** TagLib upper-cases Vorbis comment keys when it reads a file and keeps fields in a map sorted by key. So `Label` reads as `LABEL`, and the first write stores every key upper-case, in key order; values are never changed. The Vorbis spec makes keys case-insensitive, so nothing is lost but the original case and field order. Case-only variants (`LABEL`/`Label`) merge into one key; spelling variants stay distinct.
 - **Comment art (accepted):** TagLib reads `METADATA_BLOCK_PICTURE` and `COVERART` comments as pictures, not fields, and every save writes them back as `METADATA_BLOCK_PICTURE`. So a write re-encodes `COVERART` (type "other", MIME `image/`) with the same image bytes. It lasts only until the art is extracted and stripped.

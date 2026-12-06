@@ -2,7 +2,7 @@
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-pub use ffi::{Audio, Field, FieldChange, FlacInfo, NewPicture, Picture};
+pub use ffi::{Audio, Field, FieldChange, FlacInfo, Mp4Item, NewPicture, Picture};
 
 #[cxx::bridge(namespace = "shim")]
 mod ffi {
@@ -64,6 +64,16 @@ mod ffi {
         audio: Audio,
     }
 
+    /// One MP4 item: its atom name, such as `©ART`, `trkn` or
+    /// `----:com.apple.iTunes:MusicBrainz Album Id`, and its values as text.
+    /// `trkn` and `disk` hold one value, `"number/total"`, the total 0 when
+    /// unknown; `cpil` holds `"1"` or `"0"`.
+    #[derive(Debug)]
+    struct Mp4Item {
+        name: String,
+        values: Vec<String>,
+    }
+
     unsafe extern "C++" {
         include!("taglib/src/shim.h");
 
@@ -74,6 +84,8 @@ mod ffi {
         fn picture_block(path: &[u8], index: usize) -> Result<Vec<u8>>;
         fn add_pictures(path: &[u8], pictures: &[NewPicture]) -> Result<()>;
         fn remove_pictures(path: &[u8]) -> Result<()>;
+        fn read_mp4(path: &[u8]) -> Result<Vec<Mp4Item>>;
+        fn write_mp4(path: &[u8], changes: &[Mp4Item]) -> Result<()>;
     }
 }
 
@@ -147,6 +159,36 @@ pub fn add_pictures(path: &Path, pictures: &[NewPicture]) -> Result<(), cxx::Exc
 /// saving fails.
 pub fn remove_pictures(path: &Path) -> Result<(), cxx::Exception> {
     ffi::remove_pictures(path.as_os_str().as_bytes())
+}
+
+/// Reads every item of an MP4 file's tag, in atom-name order, numbers and
+/// flags as text (see [`Mp4Item`]).
+///
+/// Pictures (`covr`) and binary items are skipped: the mirrors never hold any.
+///
+/// # Errors
+///
+/// Fails if `path` contains a NUL byte or is not a readable MP4 file.
+pub fn read_mp4(path: &Path) -> Result<Vec<Mp4Item>, cxx::Exception> {
+    ffi::read_mp4(path.as_os_str().as_bytes())
+}
+
+/// Sets each item in `changes` to its values, or removes it if it has none.
+/// Every other item stays, such as the encoder's gapless info (`iTunSMPB`).
+///
+/// The atom name picks the type: `trkn` and `disk` take one `"number/total"`
+/// value, `cpil` one `"1"` or `"0"`, any other name text values. Other atoms
+/// TagLib types as numbers, such as `tmpo`, are not supported: TagLib saves
+/// their text as 0.
+///
+/// # Errors
+///
+/// Fails if `path` contains a NUL byte or is not a readable MP4 file, if a name
+/// is not an atom name TagLib can save, if a `trkn`, `disk` or `cpil` value is
+/// malformed, if a name or value contains a NUL byte, or if saving fails.
+/// Nothing is written unless every change is valid.
+pub fn write_mp4(path: &Path, changes: &[Mp4Item]) -> Result<(), cxx::Exception> {
+    ffi::write_mp4(path.as_os_str().as_bytes(), changes)
 }
 
 #[cfg(test)]
