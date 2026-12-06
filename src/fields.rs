@@ -1,4 +1,5 @@
-//! Canonical tag fields and the Vorbis comment keys that hold them.
+//! Canonical tag fields, the Vorbis comment keys that hold them, and the MP4
+//! atoms that hold them in mirror files.
 //!
 //! Each field is written under one key: MusicBrainz Picard's spelling, which
 //! most players and taggers read. Other spellings found in the library are
@@ -14,9 +15,14 @@
 //! When a file holds a field under more than one of its keys, the written
 //! key wins, then the aliases in table order: see `Tags::values`.
 //!
-//! TODO: add each field's MP4 atom along with the MP4 part of the TagLib wrapper.
+//! Mirror files carry the fields as MP4 atoms under Picard's names; see
+//! `mp4_items`. Picard has no atom for the original date, so it goes in a
+//! freeform atom named after its Vorbis key, the spelling the library's own
+//! MP4 files use most.
 
 use std::collections::HashMap;
+
+use taglib::Mp4Item;
 
 /// One canonical field.
 pub struct CanonicalField {
@@ -27,6 +33,9 @@ pub struct CanonicalField {
     pub label: &'static str,
     /// Key the field is written under.
     pub key: &'static str,
+    /// MP4 atom the field is written under in mirror files: Picard's name. A
+    /// number and its total share one atom, `trkn` or `disk`.
+    pub atom: &'static str,
     /// Other keys read as this field. Upper-case, as TagLib returns keys.
     pub aliases: &'static [&'static str],
 }
@@ -42,98 +51,145 @@ const fn field(
     name: &'static str,
     label: &'static str,
     key: &'static str,
+    atom: &'static str,
     aliases: &'static [&'static str],
 ) -> CanonicalField {
     CanonicalField {
         name,
         label,
         key,
+        atom,
         aliases,
     }
 }
 
 /// Every canonical field, in the order the UI lists them.
 pub const FIELDS: &[CanonicalField] = &[
-    field("title", "Title", "TITLE", &[]),
-    field("artist", "Artist", "ARTIST", &[]),
-    field("album", "Album", "ALBUM", &[]),
+    field("title", "Title", "TITLE", "©nam", &[]),
+    field("artist", "Artist", "ARTIST", "©ART", &[]),
+    field("album", "Album", "ALBUM", "©alb", &[]),
     // BAND is ID3's name for its TPE2 frame, which players read as the album
     // artist; in the library it always equals ALBUMARTIST when both are set.
-    field("albumartist", "Album artist", "ALBUMARTIST", &["BAND"]),
-    field("date", "Date", "DATE", &[]),
+    field(
+        "albumartist",
+        "Album artist",
+        "ALBUMARTIST",
+        "aART",
+        &["BAND"],
+    ),
+    field("date", "Date", "DATE", "©day", &[]),
     field(
         "originaldate",
         "Original date",
         "ORIGINALDATE",
+        "----:com.apple.iTunes:ORIGINALDATE",
         &["ORIGINAL DATE"],
     ),
-    field("tracknumber", "Track", "TRACKNUMBER", &[]),
+    field("tracknumber", "Track", "TRACKNUMBER", "trkn", &[]),
     // Picard writes both spellings of the totals; this app writes one.
-    field("totaltracks", "Tracks", "TRACKTOTAL", &["TOTALTRACKS"]),
-    field("discnumber", "Disc", "DISCNUMBER", &[]),
+    field(
+        "totaltracks",
+        "Tracks",
+        "TRACKTOTAL",
+        "trkn",
+        &["TOTALTRACKS"],
+    ),
+    field("discnumber", "Disc", "DISCNUMBER", "disk", &[]),
     field(
         "totaldiscs",
         "Discs",
         "DISCTOTAL",
+        "disk",
         &["TOTALDISCS", "DISCCOUNT"],
     ),
-    field("discsubtitle", "Disc subtitle", "DISCSUBTITLE", &[]),
-    field("genre", "Genre", "GENRE", &[]),
-    field("composer", "Composer", "COMPOSER", &[]),
+    field(
+        "discsubtitle",
+        "Disc subtitle",
+        "DISCSUBTITLE",
+        "----:com.apple.iTunes:DISCSUBTITLE",
+        &[],
+    ),
+    field("genre", "Genre", "GENRE", "©gen", &[]),
+    field("composer", "Composer", "COMPOSER", "©wrt", &[]),
     // ORGANIZATION is the Vorbis spec's name for the label. PUBLISHER, from
     // MP4's ©pub atom, holds record labels throughout the library.
-    field("label", "Label", "LABEL", &["ORGANIZATION", "PUBLISHER"]),
+    field(
+        "label",
+        "Label",
+        "LABEL",
+        "----:com.apple.iTunes:LABEL",
+        &["ORGANIZATION", "PUBLISHER"],
+    ),
     field(
         "catalognumber",
         "Catalog number",
         "CATALOGNUMBER",
+        "----:com.apple.iTunes:CATALOGNUMBER",
         &["CATALOG #", "CATALOGUENUMBER", "LABELNO"],
     ),
     // MCN is the Media Catalog Number a CD carries: its barcode.
-    field("barcode", "Barcode", "BARCODE", &["UPC", "MCN"]),
-    field("isrc", "ISRC", "ISRC", &[]),
-    field("lyrics", "Lyrics", "LYRICS", &["UNSYNCEDLYRICS"]),
-    field("comment", "Comment", "COMMENT", &[]),
-    field("compilation", "Compilation", "COMPILATION", &[]),
+    field(
+        "barcode",
+        "Barcode",
+        "BARCODE",
+        "----:com.apple.iTunes:BARCODE",
+        &["UPC", "MCN"],
+    ),
+    field("isrc", "ISRC", "ISRC", "----:com.apple.iTunes:ISRC", &[]),
+    field("lyrics", "Lyrics", "LYRICS", "©lyr", &["UNSYNCEDLYRICS"]),
+    field("comment", "Comment", "COMMENT", "©cmt", &[]),
+    field("compilation", "Compilation", "COMPILATION", "cpil", &[]),
     field(
         "releasetype",
         "Release type",
         "RELEASETYPE",
+        "----:com.apple.iTunes:MusicBrainz Album Type",
         &["MUSICBRAINZ ALBUM TYPE"],
     ),
-    field("artistsort", "Artist sort order", "ARTISTSORT", &[]),
+    field("artistsort", "Artist sort order", "ARTISTSORT", "soar", &[]),
     field(
         "albumartistsort",
         "Album artist sort order",
         "ALBUMARTISTSORT",
+        "soaa",
         &[],
     ),
-    field("albumsort", "Album sort order", "ALBUMSORT", &[]),
-    field("titlesort", "Title sort order", "TITLESORT", &[]),
-    field("composersort", "Composer sort order", "COMPOSERSORT", &[]),
+    field("albumsort", "Album sort order", "ALBUMSORT", "soal", &[]),
+    field("titlesort", "Title sort order", "TITLESORT", "sonm", &[]),
+    field(
+        "composersort",
+        "Composer sort order",
+        "COMPOSERSORT",
+        "soco",
+        &[],
+    ),
     // MusicBrainz IDs. The aliases are the spellings Picard uses in MP4 files.
     field(
         "musicbrainz_artistid",
         "MusicBrainz artist ID",
         "MUSICBRAINZ_ARTISTID",
+        "----:com.apple.iTunes:MusicBrainz Artist Id",
         &["MUSICBRAINZ ARTIST ID"],
     ),
     field(
         "musicbrainz_albumartistid",
         "MusicBrainz album artist ID",
         "MUSICBRAINZ_ALBUMARTISTID",
+        "----:com.apple.iTunes:MusicBrainz Album Artist Id",
         &["MUSICBRAINZ ALBUM ARTIST ID"],
     ),
     field(
         "musicbrainz_albumid",
         "MusicBrainz release ID",
         "MUSICBRAINZ_ALBUMID",
+        "----:com.apple.iTunes:MusicBrainz Album Id",
         &["MUSICBRAINZ ALBUM ID"],
     ),
     field(
         "musicbrainz_releasegroupid",
         "MusicBrainz release group ID",
         "MUSICBRAINZ_RELEASEGROUPID",
+        "----:com.apple.iTunes:MusicBrainz Release Group Id",
         &["MUSICBRAINZ RELEASE GROUP ID"],
     ),
     // MUSICBRAINZ_TRACKID holds the recording ID, a naming Picard keeps for
@@ -142,24 +198,28 @@ pub const FIELDS: &[CanonicalField] = &[
         "musicbrainz_recordingid",
         "MusicBrainz recording ID",
         "MUSICBRAINZ_TRACKID",
+        "----:com.apple.iTunes:MusicBrainz Track Id",
         &["MUSICBRAINZ TRACK ID"],
     ),
     field(
         "musicbrainz_releasetrackid",
         "MusicBrainz track ID",
         "MUSICBRAINZ_RELEASETRACKID",
+        "----:com.apple.iTunes:MusicBrainz Release Track Id",
         &["MUSICBRAINZ RELEASE TRACK ID"],
     ),
     field(
         "musicbrainz_workid",
         "MusicBrainz work ID",
         "MUSICBRAINZ_WORKID",
+        "----:com.apple.iTunes:MusicBrainz Work Id",
         &["MUSICBRAINZ WORK ID"],
     ),
     field(
         "musicbrainz_discid",
         "MusicBrainz disc ID",
         "MUSICBRAINZ_DISCID",
+        "----:com.apple.iTunes:MusicBrainz Disc Id",
         &[],
     ),
 ];
@@ -237,6 +297,76 @@ pub fn field_for_key(key: &str) -> Option<&'static CanonicalField> {
         .find(|field| field.keys().any(|known| known.eq_ignore_ascii_case(key)))
 }
 
+// ==============================================================================
+// Mirror tags
+// ==============================================================================
+
+/// The MP4 items of a mirror file made from a FLAC with `tags`: one per atom
+/// of the canonical fields. An unset field's item has no values, so writing
+/// the items to an older mirror file removes what the FLAC no longer has.
+///
+/// Values are written as text, except where the atom has a type of its own:
+/// see `taglib::Mp4Item`. A field with several values is joined into one,
+/// `A; B`, as many players show only an atom's first value. MusicBrainz IDs
+/// stay lists, since only taggers read them, and they read every value.
+#[cfg_attr(not(test), expect(dead_code, reason = "the mirror sync will use it"))]
+pub fn mp4_items(tags: &Tags) -> Vec<Mp4Item> {
+    let mut items: Vec<Mp4Item> = Vec::new();
+    for field in FIELDS {
+        // A number and its total make one item, built with the number.
+        if items.iter().any(|item| item.name == field.atom) {
+            continue;
+        }
+        let values = (tags.values(field).iter())
+            .map(|value| value.trim())
+            .filter(|value| !value.is_empty());
+        let values: Vec<String> = match field.atom {
+            "trkn" => number_and_total(tags, field, named("totaltracks")),
+            "disk" => number_and_total(tags, field, named("totaldiscs")),
+            // Vorbis has no boolean: anything but 1 means no.
+            "cpil" => (values.take(1))
+                .map(|value| if value == "1" { "1" } else { "0" }.to_owned())
+                .collect(),
+            _ if field.name.starts_with("musicbrainz_") => values.map(str::to_owned).collect(),
+            _ => {
+                let joined = values.collect::<Vec<_>>().join("; ");
+                if joined.is_empty() {
+                    vec![]
+                } else {
+                    vec![joined]
+                }
+            }
+        };
+        items.push(Mp4Item {
+            name: field.atom.to_owned(),
+            values,
+        });
+    }
+    items
+}
+
+/// The `"number/total"` value of `trkn` or `disk`, the total 0 when unknown,
+/// or none when both are. The number may carry the total itself, as in `3/12`.
+fn number_and_total(tags: &Tags, number: &CanonicalField, total: &CanonicalField) -> Vec<String> {
+    // MP4 stores each as a signed 16-bit integer; anything that does not fit,
+    // or does not start with a digit, counts as unknown.
+    let leading = |value: &str| {
+        let value = value.trim();
+        let digits = value.len() - value.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        value[..digits].parse::<i16>().ok()
+    };
+    let value = tags.first(number).unwrap_or_default();
+    let number = leading(value).unwrap_or(0);
+    let total = (tags.first(total).and_then(leading))
+        .or_else(|| value.split_once('/').and_then(|(_, total)| leading(total)))
+        .unwrap_or(0);
+    if number == 0 && total == 0 {
+        vec![]
+    } else {
+        vec![format!("{number}/{total}")]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
@@ -269,5 +399,92 @@ mod tests {
         assert_eq!(name("MUSICBRAINZ_TRACKID"), Some("musicbrainz_recordingid"));
         assert_eq!(name("RELEASE DATE"), None);
         assert_eq!(name("DISCOGS_LABEL"), None);
+    }
+
+    #[test]
+    fn atoms_are_valid_and_unique_but_for_number_and_total() {
+        let mut atoms = HashSet::new();
+        for field in FIELDS {
+            // TagLib's own check: four Latin-1 characters, or a freeform
+            // `----:mean:name`.
+            let valid = match field.atom.strip_prefix("----:") {
+                Some(rest) => rest.split(':').filter(|part| !part.is_empty()).count() == 2,
+                None => {
+                    field.atom.chars().count() == 4 && field.atom.chars().all(|c| c <= '\u{ff}')
+                }
+            };
+            assert!(valid, "{} is not a valid atom", field.atom);
+            let shared = ["trkn", "disk"].contains(&field.atom);
+            assert!(
+                atoms.insert(field.atom) || shared,
+                "{} belongs to two fields",
+                field.atom
+            );
+        }
+    }
+
+    #[test]
+    fn mirror_items_follow_the_canonical_fields() {
+        let tags = Tags::from_pairs(&[
+            ("TITLE", "Zesafe"),
+            ("ARTIST", "Igevohatu"),
+            ("ARTIST", "Con-Y"),
+            ("TRACKNUMBER", "03/12"),
+            ("DISCNUMBER", "2"),
+            ("TOTALDISCS", "2"),
+            ("COMPILATION", "0"),
+            ("COMMENT", " "),
+            (
+                "MUSICBRAINZ ARTIST ID",
+                "00000000-0000-4000-8000-000000000001",
+            ),
+            (
+                "MUSICBRAINZ ARTIST ID",
+                "00000000-0000-4000-8000-000000000002",
+            ),
+            ("DISCOGS_LABEL", "Placeholder"),
+        ]);
+        let items: Vec<(String, Vec<String>)> = (mp4_items(&tags).into_iter())
+            .filter(|item| !item.values.is_empty())
+            .map(|item| (item.name, item.values))
+            .collect();
+        let expected = [
+            ("©nam", &["Zesafe"][..]),
+            ("©ART", &["Igevohatu; Con-Y"]),
+            ("trkn", &["3/12"]),
+            ("disk", &["2/2"]),
+            ("cpil", &["0"]),
+            (
+                "----:com.apple.iTunes:MusicBrainz Artist Id",
+                &[
+                    "00000000-0000-4000-8000-000000000001",
+                    "00000000-0000-4000-8000-000000000002",
+                ],
+            ),
+        ];
+        let expected: Vec<(String, Vec<String>)> = (expected.iter())
+            .map(|(name, values)| {
+                (
+                    name.to_string(),
+                    values.iter().map(|v| v.to_string()).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(items, expected);
+
+        // Every other atom is there to be removed.
+        let all = mp4_items(&tags);
+        assert_eq!(all.len(), FIELDS.len() - 2, "trkn and disk each count once");
+    }
+
+    #[test]
+    fn numbers_that_mp4_cannot_hold_are_unknown() {
+        let pair = |number: &str, total: &str| {
+            let tags = Tags::from_pairs(&[("TRACKNUMBER", number), ("TRACKTOTAL", total)]);
+            number_and_total(&tags, named("tracknumber"), named("totaltracks"))
+        };
+        assert_eq!(pair("A1", "12"), ["0/12"]);
+        assert_eq!(pair("40000", "x"), Vec::<String>::new());
+        assert_eq!(pair("7/9", "10"), ["7/10"], "the total field wins");
     }
 }

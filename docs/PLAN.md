@@ -80,6 +80,7 @@ Rejected:
    - title, artist, album, albumartist, date, originaldate, tracknumber/total, discnumber/total, discsubtitle, genre, composer, label, catalognumber, barcode, isrc, MusicBrainz IDs, lyrics, comment, compilation, releasetype, sort fields.
    - Each maps to a Vorbis key and an MP4 atom.
    - Unknown keys are kept and shown as "extra".
+   - Mirrors carry the canonical fields only; extras are left out. A field with several values is joined into one MP4 value, `A; B`, as many players show only the first; MusicBrainz IDs stay lists, as only taggers read them.
 4. **Targets.**
    - A target is a name + a mirror root + an encoder profile, stored in `<mirror root>/.musiclib.toml`:
 
