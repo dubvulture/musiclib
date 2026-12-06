@@ -17,7 +17,7 @@ use axum::response::{Redirect, Response};
 use rusqlite::{Connection, params};
 
 use crate::fields::{self, CanonicalField, Tags};
-use crate::{AppError, AppState, db, page};
+use crate::{AppError, AppState, db, journal, page};
 
 // ==============================================================================
 // Progress, shared between the scan and the scan page
@@ -128,6 +128,9 @@ struct Listing {
 
 pub(crate) fn scan(db: &db::Db, library: &Path, progress: &Progress) -> anyhow::Result<Summary> {
     let started = Instant::now();
+    // Writes are refused once a scan runs, but one that started just before
+    // could change a file after the scan read it: the scan waits for it.
+    let _writing = journal::writing();
 
     // First, what the index holds now. The lock is released before the slow
     // part, so the library stays browsable while files are read.
@@ -147,6 +150,14 @@ pub(crate) fn scan(db: &db::Db, library: &Path, progress: &Progress) -> anyhow::
     // than making its files look deleted.
     let mut listing = Listing::default();
     list(library, library, &mut listing)?;
+    // An empty folder is what an unmounted share looks like, and taking it at
+    // its word would empty the index.
+    anyhow::ensure!(
+        !listing.files.is_empty() || indexed.is_empty(),
+        "the library folder holds no FLAC files, though the index lists {}. \
+         Is the share mounted? The index was left as it was",
+        indexed.len()
+    );
 
     // Read the tags of new and changed files only. Size and modification time
     // catch every edit through this app or another tagger, and comparing them
@@ -731,6 +742,21 @@ mod tests {
             .collect();
         assert_eq!(unreadable, ["broken.flac"]);
         assert_eq!(id_of(clips[0]), edited_id, "an edited file keeps its id");
+        let files: i64 = lock(&db)
+            .query_row("SELECT count(*) FROM files", [], |row| row.get(0))
+            .expect("count runs");
+        assert_eq!(files, 2);
+
+        // An emptied library, as an unmounted share looks, empties nothing.
+        std::fs::remove_dir_all(&library).expect("test library is removable");
+        std::fs::create_dir(&library).expect("target/ is writable");
+        let Err(error) = scan(&db, &library, &Progress::default()) else {
+            panic!("a scan of an empty library succeeded");
+        };
+        assert!(
+            format!("{error:#}").contains("Is the share mounted?"),
+            "{error:#}"
+        );
         let files: i64 = lock(&db)
             .query_row("SELECT count(*) FROM files", [], |row| row.get(0))
             .expect("count runs");

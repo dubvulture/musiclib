@@ -33,9 +33,10 @@ use crate::{AppError, AppState, Notice, auth, count, covers, db, moves, notice, 
 // Guards shared by every write
 // ==============================================================================
 
-/// Held by each write, run of moves and undo, from the check that no file
-/// changed to the last file touched: a second click then finds the files
-/// changed, rather than changing them twice.
+/// Held by each write, run of moves or cover fixes and undo, from the check
+/// that no file changed to the last file touched: a second click then finds
+/// the files changed, rather than changing them twice. A scan holds it too,
+/// so it never reads a file halfway through a run.
 static WRITES: Mutex<()> = Mutex::new(());
 
 pub fn writing() -> MutexGuard<'static, ()> {
@@ -43,8 +44,6 @@ pub fn writing() -> MutexGuard<'static, ()> {
 }
 
 /// The answer to a write asked for while a scan runs.
-// shortcut: a scan started during a write is not stopped, and could index a
-// file as it was before the write until the next scan.
 pub fn scan_running() -> Response {
     notice(
         StatusCode::CONFLICT,
