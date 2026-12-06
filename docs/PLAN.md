@@ -300,16 +300,20 @@ Multi-stage Dockerfile, `linux/amd64`:
 - **Base:** Alpine 3.25, a stable release with current packages, in a small image. Alpine fixes its community repository, which holds TagLib, `fdkaac` and `sox`, for six months only, so the image moves to each new release. Its C library is musl, whose allocator is slower than glibc's; a scan of a large library has not been timed on it.
 - **Builder:** `alpine:3.25` + `build-base`, `pkgconf`, `taglib-dev`, `zlib-dev` and Alpine's `cargo`.
 - **Runtime:** `alpine:3.25` + `taglib`, `fdkaac`, `flac`, `sox`, `tzdata` and `setpriv`. Its `sox` is the original 14.4.2; the development machine has the `sox_ng` fork.
-- **Entrypoint and volumes:** Docker creates a missing `./data` folder as root, so the entrypoint hands it, not its contents, to `PUID`/`PGID`. The music folders are left alone, as linuxserver.io images leave theirs: the NAS sets their owner, and the mirrors folder must exist before the first start.
+- **Entrypoint:** a shell script that starts as root, hands `/data` to `PUID`/`PGID` (default 1000), as Docker creates it as root when missing, then drops to them via `setpriv` and execs the app. Neither the contents of `/data` nor the music folders change owner, as linuxserver.io images leave theirs: the NAS sets it, so the mirrors folder must exist before the first start.
 - **Time zone:** `TZ`, with `tzdata` in the image, as linuxserver.io images do; the history shows times in it. Without `TZ`, UTC.
-- **Entrypoint:** a shell script that starts as root and drops to `PUID`/`PGID` (default 1000) via `setpriv`, then execs the app.
+- **Distribution:** the PC builds the image and pushes it to a private GHCR package; the NAS pulls it. The NAS needs only `compose.yaml`, `.env` and `data/`, and never compiles.
+- **Hardening:** every capability dropped but `CHOWN`, `SETUID` and `SETGID`, which the entrypoint needs; `no-new-privileges`; a read-only root with `/tmp` in memory.
+- **Network:** LAN only, plain HTTP on port 8080. Access from outside would need HTTPS (the Synology reverse proxy), a `Secure` cookie and login throttling first.
+- **CPU:** encodes run at normal priority; `WORKERS` is the only control.
 
 ```yaml
 services:
   musiclib:
-    build: .
+    image: ghcr.io/<account>/musiclib:latest
     platform: linux/amd64
-    ports: ["8080:8080"]
+    init: true
+    ports: ["8080:8080"]                   # LAN only
     env_file: .env                         # ADMIN_PASSWORD, SECRET_KEY
     environment:
       PUID: 1000                           # owner of the music folders
@@ -320,5 +324,11 @@ services:
       - /volume1/music/flac:/library       # FLAC reference, read-write
       - /volume1/music/mirrors:/mirrors    # one folder per target, each with .musiclib.toml
       - ./data:/data                       # index.db: index + undo journal
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    stop_grace_period: 1m
     restart: unless-stopped
 ```
