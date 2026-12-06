@@ -44,7 +44,7 @@ Constraints for now:
 | Styling | Pico.css 2 classless build, vendored. |
 | Auth | Signed cookie (`axum-extra` `SignedCookieJar`), key derived from `SECRET_KEY` + `ADMIN_PASSWORD`. No session store. |
 | Jobs | In-memory queue, tokio workers limited by `WORKERS` (default = CPU cores − 1). |
-| Transcode | FLAC decoder (`flac -dc` or `ffmpeg`, picked at step 9 by measured memory) piped into `fdkaac`. |
+| Transcode | `flac -dc` piped into `fdkaac`; `sox` in between for sources above 48 kHz or 16 bits. |
 | UI | English. |
 | Repo | Local git, test data in Git LFS. Ignored: `data/`, `target/`, `.scratch/`, `testdata-albums.txt`. |
 | Dev only | Python + `mutagen` via `uv`, for test data. Caches go to `.scratch/`. |
@@ -53,12 +53,14 @@ Rejected:
 - Python and Go: measured 52–76 MB and 39 MB RSS, vs 11 MB for Rust.
 - `lofty`: hides freeform tags.
 - The TagLib C API: hides some MP4 atoms.
+- AAC encoders other than FDK: Apple's ranks best in listening tests but needs macOS or Windows; `ffmpeg`'s own ranks below FDK, and Alpine's `ffmpeg` lacks `libfdk_aac`.
+- `ffmpeg` as the FLAC decoder: it does not check the audio MD5, and its WAV output is 16-bit unless told otherwise.
 
 ### 3.1 TagLib wrapper
 
 - **Linking:** C++ shim + `cxx` bridge, linked dynamically to the system TagLib via `pkg-config`: 2.2.1 in the image (Alpine 3.25). The tests also pass on 2.0.2 and 2.3.2.
 - **FLAC:** all Xiph comment fields (multi-valued); pictures, in PICTURE blocks or in the comments (list, extract, remove); STREAMINFO MD5 (`FLAC::Properties::signature()`).
-- **MP4 (step 9, with the mirrors that need it):** item map with exact atom names, freeform included. A write changes only the items it names, so the encoder's gapless info (`iTunSMPB`) stays. No picture handling: mirror files are encoded from plain audio and never hold art.
+- **MP4 (step 9, with the mirrors that need it):** item map with exact atom names, freeform included. A write changes only the items it names, so the encoder's gapless info stays: `iTunSMPB` is an item, and TagLib leaves the edit list alone. No picture handling: mirror files are encoded from plain audio and never hold art.
 - **Rules:** each call opens, works and closes; no TagLib object crosses threads. Strings are UTF-8. Errors come back as `Result`.
 - **Key case (accepted):** TagLib upper-cases Vorbis comment keys when it reads a file and keeps fields in a map sorted by key. So `Label` reads as `LABEL`, and the first write stores every key upper-case, in key order; values are never changed. The Vorbis spec makes keys case-insensitive, so nothing is lost but the original case and field order. Case-only variants (`LABEL`/`Label`) merge into one key; spelling variants stay distinct.
 - **Comment art (accepted):** TagLib reads `METADATA_BLOCK_PICTURE` and `COVERART` comments as pictures, not fields, and every save writes them back as `METADATA_BLOCK_PICTURE`. So a write re-encodes `COVERART` (type "other", MIME `image/`) with the same image bytes. It lasts only until the art is extracted and stripped.
@@ -89,7 +91,7 @@ Rejected:
      name = "AAC for phone"
      [profile]
      encoder = "fdkaac"
-     args = ["-m", "5"]
+     args = ["-m", "5", "-w", "20000", "-G", "2"]
      extension = "m4a"
 
      [history."<older profile hash>"]   # older settings still used by some files
@@ -104,11 +106,18 @@ Rejected:
    - **Unmanaged mirrors:** a `/mirrors` folder without a manifest is listed as "unmanaged". Re-adopting it means entering its settings again. Files whose sync tags match are kept, not re-encoded.
 5. **Encoder profiles.**
    - A profile = encoder + args + extension + container tag writer.
-   - First profile, `fdkaac` VBR 5, with one of these decoders (picked at step 9):
+   - First profile, `fdkaac` VBR 5 with a 20 kHz bandwidth (about 210 kbps):
 
      ```
-     flac -dc in.flac | fdkaac -m 5 --ignorelength -o out.m4a -
-     ffmpeg -i in.flac -f wav - | fdkaac -m 5 --ignorelength -o out.m4a -
+     flac -dc in.flac | fdkaac -m 5 -w 20000 -G 2 --ignorelength -o out.m4a -
+     ```
+
+   - Gapless playback: the encoder adds silence before and after the audio (about 50 ms in all). `-G 2` records it both as `iTunSMPB`, which Apple's and Android's players read, and as an MP4 edit list, which `ffmpeg`-based players and browsers read, so every player trims it.
+   - `flac` checks the audio MD5 while decoding and exits non-zero on a mismatch: the encode fails and its output is deleted.
+   - Hi-res sources: above 48 kHz or 16 bits, `sox` sits in between. It resamples to 48 kHz (`rate -v 48k`, only above 48 kHz) and dithers to 16 bits, the only sample size `libfdk-aac` takes:
+
+     ```
+     flac -dc in.flac | sox -t wav - -t wav -b 16 - rate -v 48k | fdkaac -m 5 -w 20000 -G 2 --ignorelength -o out.m4a -
      ```
 
    - Later profiles (Opus, MP3) add one profile + one tag writer each.
@@ -232,7 +241,10 @@ Each step ends with its tests passing.
 9. **Targets:**
    - TagLib wrapper, MP4 part, and the canonical ⇄ MP4 atom mapping, tested on the transcoder's own `.m4a` output.
    - Manifest (with `[history]`) + discovery + unmanaged listing + settings UI.
-   - Measure `flac -dc` vs `ffmpeg` memory; keep the lighter decoder.
+   - Encoder settings, chosen by PEAQ (advanced model, GstPEAQ) on 13 lossless tracks: classical from Musopen (public domain), rock and electronic from Creative Commons albums on archive.org. Kept in `.scratch/`, never committed.
+     - VBR 5 scores near transparent on rock and electronic (worst ODG −0.08) and slightly below on solo piano (−0.25), at about 210 kbps on average. CBR 256 is transparent everywhere (worst −0.03) at 258 kbps; CBR 192 trails VBR 5 on dense material.
+     - `fdkaac` low-passes CBR at 17 kHz and VBR 5 at 19.3 kHz unless given `-w`. PEAQ's advanced model does not measure bandwidth, so the cut-off is set by hand.
+     - `ffmpeg`'s own AAC at 256 kbps scores below FDK on rock and electronic (−0.14 mean), which the metric can tell apart there; above 192 kbps it cannot rank FDK settings on classical.
    - fdkaac profile and `MUSICLIB_SYNC`.
    - Sync plan ("X encode, Y retag, Z move, W orphans") → confirm → run, with htmx-polled progress.
 10. **Docker image + compose**, smoke-tested against `./testdata`. README. **Review stop.**
@@ -240,7 +252,7 @@ Each step ends with its tests passing.
 **Later:**
 - Bulk cleanup rules (normalize key spelling variants, strip junk, fix totals).
 - Opus/MP3 profiles.
-- Hi-res sources: `fdkaac` cannot take more than 96 kHz, so these need resampling first.
+- Clipping: loud masters can decode above full scale after AAC encoding. A small gain cut before encoding, or ReplayGain tags, would prevent it.
 - MusicBrainz lookup.
 - Alpine.js or a grid editor.
 
@@ -276,7 +288,7 @@ Albums, each modelled on a real one for the case it covers:
 Multi-stage Dockerfile, `linux/amd64`:
 - **Base:** Alpine 3.25, a stable release with current packages, in a small image. Alpine fixes its community repository, which holds TagLib, for six months only, so the image moves to each new release. Its C library is musl, whose allocator is slower than glibc's; a scan of a large library has not been timed on it.
 - **Builder:** `alpine:3.25` + `build-base`, `pkgconf`, `taglib-dev`, `zlib-dev` and Alpine's `cargo`.
-- **Runtime:** `alpine:3.25` + `taglib` and `setpriv`. Step 9 adds `fdkaac` and the decoder it picks (`flac` or `ffmpeg`), and the `/mirrors` volume.
+- **Runtime:** `alpine:3.25` + `taglib` and `setpriv`. Step 9 adds `fdkaac`, `flac` and `sox`, and the `/mirrors` volume.
 - **Entrypoint:** a shell script that starts as root and drops to `PUID`/`PGID` (default 1000) via `setpriv`, then execs the app.
 
 ```yaml
