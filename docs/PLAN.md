@@ -37,7 +37,7 @@ Constraints for now:
 |---|---|
 | Language | Rust 2024. Cargo workspace: `crates/taglib` + the app crate. |
 | Web | `axum` 0.8 + `tokio`; static files via `tower-http`. Blocking work runs in `spawn_blocking`. |
-| Tags | TagLib 2.3 (C++) via our own `cxx` bridge (3.1). |
+| Tags | TagLib 2 (C++) via our own `cxx` bridge (3.1). |
 | DB | SQLite via `rusqlite` (bundled), WAL. |
 | Templates | `askama`. |
 | Interactivity | `htmx` 4, vendored. No Node. |
@@ -56,7 +56,7 @@ Rejected:
 
 ### 3.1 TagLib wrapper
 
-- **Linking:** C++ shim + `cxx` bridge, linked dynamically to the system TagLib (2.3.2 on the development machine) via `pkg-config`.
+- **Linking:** C++ shim + `cxx` bridge, linked dynamically to the system TagLib via `pkg-config`: 2.2.1 in the image (Alpine 3.25). The tests also pass on 2.0.2 and 2.3.2.
 - **FLAC:** all Xiph comment fields (multi-valued); pictures, in PICTURE blocks or in the comments (list, extract, remove); STREAMINFO MD5 (`FLAC::Properties::signature()`).
 - **MP4 (step 9, with the mirrors that need it):** item map with exact atom names, freeform included; remove `covr`.
 - **Rules:** each call opens, works and closes; no TagLib object crosses threads. Strings are UTF-8. Errors come back as `Result`.
@@ -273,8 +273,9 @@ Albums, each modelled on a real one for the case it covers:
 ## 7. Deployment
 
 Multi-stage Dockerfile, `linux/amd64`:
-- **Builder:** `rust` + a C++ compiler, `pkg-config` and TagLib's development files.
-- **Runtime:** a slim base image + TagLib, `fdkaac`, and the decoder picked at step 9 (`flac` or `ffmpeg`).
+- **Base:** Alpine 3.25, a stable release with current packages, in a small image. Alpine fixes its community repository, which holds TagLib, for six months only, so the image moves to each new release. Its C library is musl, whose allocator is slower than glibc's; a scan of a large library has not been timed on it.
+- **Builder:** `alpine:3.25` + `build-base`, `pkgconf`, `taglib-dev`, `zlib-dev` and Alpine's `cargo`.
+- **Runtime:** `alpine:3.25` + `taglib` and `setpriv`. Step 9 adds `fdkaac` and the decoder it picks (`flac` or `ffmpeg`), and the `/mirrors` volume.
 - **Entrypoint:** a shell script that starts as root and drops to `PUID`/`PGID` (default 1000) via `setpriv`, then execs the app.
 
 ```yaml

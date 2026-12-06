@@ -1,0 +1,8 @@
+# The build needs the sources, templates and static files only.
+/target
+/data
+/testdata
+/.scratch
+/.git
+/.env
+/SESSION.md

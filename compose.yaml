@@ -1,0 +1,20 @@
+# The app on the NAS. Copy .env.example to .env and fill it in, set the
+# library path below, then: docker compose up -d --build
+services:
+  musiclib:
+    build: .
+    platform: linux/amd64
+    # An init process as PID 1 passes on `docker stop` and reaps the
+    # processes the app starts.
+    init: true
+    ports: ["8080:8080"]
+    env_file: .env                       # ADMIN_PASSWORD, SECRET_KEY
+    environment:
+      PUID: 1000                         # owner of the music folders
+      PGID: 1000
+    volumes:
+      - /volume1/music/flac:/library     # the FLAC library, read-write
+      - ./data:/data                     # index.db: the index and the undo journal
+    # Time for a run of writes under way to finish before the app is killed.
+    stop_grace_period: 1m
+    restart: unless-stopped

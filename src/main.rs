@@ -192,10 +192,21 @@ async fn main() -> anyhow::Result<()> {
         .await
         .with_context(|| format!("bind {LISTEN}"))?;
     println!("listening on http://{LISTEN}");
-    // TODO: shut down gracefully on SIGTERM, so `docker stop` does not have to
-    // wait for SIGKILL (Docker step).
+    // On SIGTERM, as `docker stop` sends, stop taking requests and finish the
+    // ones under way, so no write is cut short. A running scan finishes first,
+    // unless the process is killed, which is safe too: it commits all at once
+    // at its end, so the index stays as it was.
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .context("listen for SIGTERM")?;
+    let stop = async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
+    };
     let state = AppState::new(&secret_key, &admin_password, db, library_dir);
     axum::serve(listener, app(state))
+        .with_graceful_shutdown(stop)
         .await
         .context("serve HTTP")?;
     Ok(())
