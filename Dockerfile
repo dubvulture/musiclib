@@ -3,9 +3,9 @@
 # Alpine, for a stable release with current packages in a small image.
 # Builder and runtime must use the same release, as the app links the TagLib
 # the runtime ships.
-# shortcut: TagLib is in community, which Alpine fixes for six months only
-# (3.25 until 2027-05-01); move both stages, and the cache ids below, to each
-# new release, about every six months.
+# shortcut: TagLib, fdkaac and sox are in community, which Alpine fixes for
+# six months only (3.25 until 2027-05-01); move both stages, and the cache
+# ids below, to each new release, about every six months.
 
 FROM alpine:3.25 AS builder
 # Alpine's own Rust, the release's version. zlib-dev, as taglib.pc links -lz.
@@ -21,8 +21,11 @@ RUN --mount=type=cache,id=alpine-3.25-registry,target=/root/.cargo/registry \
     && cp target/release/musiclib /usr/local/bin/
 
 FROM alpine:3.25
-# setpriv drops the entrypoint from root to PUID/PGID.
-RUN apk add --no-cache taglib setpriv
+# setpriv drops the entrypoint from root to PUID/PGID. fdkaac encodes the
+# mirrors; flac decodes each source and checks it against its MD5; sox
+# downsamples hi-res sources and dithers them to 16 bits. tzdata lets `TZ`
+# set the time zone the history shows times in; without `TZ` it is UTC.
+RUN apk add --no-cache taglib fdkaac flac sox tzdata setpriv
 # The app serves static/ from its working folder; templates are compiled in.
 WORKDIR /app
 COPY static static

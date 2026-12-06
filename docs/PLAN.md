@@ -297,9 +297,11 @@ Albums, each modelled on a real one for the case it covers:
 ## 7. Deployment
 
 Multi-stage Dockerfile, `linux/amd64`:
-- **Base:** Alpine 3.25, a stable release with current packages, in a small image. Alpine fixes its community repository, which holds TagLib, for six months only, so the image moves to each new release. Its C library is musl, whose allocator is slower than glibc's; a scan of a large library has not been timed on it.
+- **Base:** Alpine 3.25, a stable release with current packages, in a small image. Alpine fixes its community repository, which holds TagLib, `fdkaac` and `sox`, for six months only, so the image moves to each new release. Its C library is musl, whose allocator is slower than glibc's; a scan of a large library has not been timed on it.
 - **Builder:** `alpine:3.25` + `build-base`, `pkgconf`, `taglib-dev`, `zlib-dev` and Alpine's `cargo`.
-- **Runtime:** `alpine:3.25` + `taglib` and `setpriv`. Step 9 adds `fdkaac`, `flac` and `sox`, and the `/mirrors` volume.
+- **Runtime:** `alpine:3.25` + `taglib`, `fdkaac`, `flac`, `sox`, `tzdata` and `setpriv`. Its `sox` is the original 14.4.2; the development machine has the `sox_ng` fork.
+- **Entrypoint and volumes:** Docker creates a missing `./data` folder as root, so the entrypoint hands it, not its contents, to `PUID`/`PGID`. The music folders are left alone, as linuxserver.io images leave theirs: the NAS sets their owner, and the mirrors folder must exist before the first start.
+- **Time zone:** `TZ`, with `tzdata` in the image, as linuxserver.io images do; the history shows times in it. Without `TZ`, UTC.
 - **Entrypoint:** a shell script that starts as root and drops to `PUID`/`PGID` (default 1000) via `setpriv`, then execs the app.
 
 ```yaml
@@ -312,6 +314,7 @@ services:
     environment:
       PUID: 1000                           # owner of the music folders
       PGID: 1000
+      TZ: Europe/Rome
       WORKERS: 3
     volumes:
       - /volume1/music/flac:/library       # FLAC reference, read-write
