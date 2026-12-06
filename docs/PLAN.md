@@ -122,7 +122,9 @@ Rejected:
 
    - Later profiles (Opus, MP3) add one profile + one tag writer each.
 6. **Sync state.**
-   - Each output carries `MUSICLIB_SYNC = v1;audio=<FLAC MD5>;tags=<canonical tag hash>;profile=<profile hash>`.
+   - Each output carries `MUSICLIB_SYNC = v1;audio=<FLAC MD5>;tags=<tags hash>;profile=<profile hash>`.
+   - The tags hash covers the tags written to the output, so a change to the field ⇄ atom mapping retags every output too. The profile hash covers encoder, args and extension. Both are the first 64 bits of a SHA-256.
+   - A tag this app does not write (another version, missing parts) counts as unknown: the output is re-encoded.
 
    | Changed | Action |
    |---|---|

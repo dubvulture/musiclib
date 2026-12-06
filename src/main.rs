@@ -8,6 +8,7 @@ mod edit;
 mod fields;
 mod journal;
 mod layout;
+mod mirror;
 mod moves;
 mod problems;
 mod scan;

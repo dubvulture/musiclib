@@ -309,7 +309,6 @@ pub fn field_for_key(key: &str) -> Option<&'static CanonicalField> {
 /// see `taglib::Mp4Item`. A field with several values is joined into one,
 /// `A; B`, as many players show only an atom's first value. MusicBrainz IDs
 /// stay lists, since only taggers read them, and they read every value.
-#[cfg_attr(not(test), expect(dead_code, reason = "the mirror sync will use it"))]
 pub fn mp4_items(tags: &Tags) -> Vec<Mp4Item> {
     let mut items: Vec<Mp4Item> = Vec::new();
     for field in FIELDS {
