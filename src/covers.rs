@@ -186,9 +186,9 @@ fn plan(
         });
     }
 
-    // Every track with art is in a folder that has a folder.jpg or gets one
-    // above, from that very art, so removing it loses no cover. Except at the
-    // library root, which gets no cover: art there stays.
+    // Every track with art sits in a folder that has a folder.jpg, or gets
+    // one from that same art in the code above, so removing the art loses
+    // no cover. The library root gets no cover, so art there stays.
     let strip: Vec<String> = (tracks.iter())
         .filter(|track| track.pictures > 0 && !parent(&track.file.path).is_empty())
         .map(|track| track.file.path.clone())
@@ -322,8 +322,8 @@ pub async fn run(
             return Ok(notice(StatusCode::CONFLICT, "Albums changed", lines));
         }
 
-        // Per album, its covers before its art goes, so a run that stops
-        // never leaves art removed before its cover was saved.
+        // Per album, covers come before art removal, so a run that stops never
+        // removes art whose cover was not saved yet.
         let steps: Vec<Step> = (fixes.iter())
             .flat_map(|fix| {
                 let creates = fix.covers.iter().map(Step::Create);
@@ -333,8 +333,9 @@ pub async fn run(
         let summary = format!("Fix covers in {}", count(fixes.len(), "album"));
         let batch = journal::start_batch(&db, &summary)?;
         let mut seq = 0_i64;
-        // The pictures the batch holds so far, by hash. A run stops at its
-        // first failure, so none is ever needed from a step that failed.
+        // Hashes of the pictures the batch has stored so far. A run stops at
+        // its first failure, so no later step refers to a picture whose row
+        // went with a failed step.
         let mut stored = HashSet::new();
         let mut done = 0;
         let mut stripped = Vec::new();
@@ -542,8 +543,8 @@ pub(crate) fn undo(
         return Ok(Undone::Conflicts(conflicts));
     }
 
-    // Pictures first: an undo that stops halfway leaves no track without
-    // both its art and its cover.
+    // Pictures first, so an undo that stops halfway never leaves a track with
+    // neither its art nor its cover.
     let mut embedded = Vec::new();
     let mut failure = None;
     for (path, pictures) in &embed {

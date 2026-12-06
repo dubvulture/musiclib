@@ -114,7 +114,7 @@ impl OnDisk {
     }
 }
 
-/// Whether a scan is running, which writes to the index must wait for.
+/// Whether a scan is running. Writes are refused until it ends.
 pub(crate) fn is_running(progress: &Progress) -> bool {
     matches!(*lock(progress), ScanState::Running { .. })
 }
@@ -128,8 +128,8 @@ struct Listing {
 
 pub(crate) fn scan(db: &db::Db, library: &Path, progress: &Progress) -> anyhow::Result<Summary> {
     let started = Instant::now();
-    // Writes are refused once a scan runs, but one that started just before
-    // could change a file after the scan read it: the scan waits for it.
+    // Writes are refused while a scan runs, but one that started just before
+    // could change a file after the scan read it, so the scan waits for it.
     let _writing = journal::writing();
 
     // First, what the index holds now. The lock is released before the slow
@@ -174,11 +174,11 @@ pub(crate) fn scan(db: &db::Db, library: &Path, progress: &Progress) -> anyhow::
     for (done, file) in to_read.into_iter().enumerate() {
         match taglib::read_flac(&library.join(&file.path)) {
             Ok(info) => read.push((file, info)),
-            // Left out of the index, so the next scan tries again. TagLib's
-            // messages end in the file's absolute path, which the page already
-            // shows, and nearly all mean the file is not a valid FLAC (another
-            // format, truncated, or not readable), so the page says that and
-            // the log keeps the message.
+            // Left out of the index, so the next scan tries again. Nearly all
+            // TagLib errors mean the file is not a valid FLAC (another format,
+            // truncated, or unreadable), and they end in the absolute path the
+            // page already shows. So the page says just that, and the log keeps
+            // the message.
             Err(err) => {
                 eprintln!("warning: scan: {}", err.what());
                 unreadable.push((file.path.clone(), "not a readable FLAC file".to_owned()));
@@ -290,8 +290,7 @@ pub(crate) fn index_file(
 /// Lists the FLAC files under `dir` into `listing`, with paths relative to
 /// `library`.
 ///
-/// Skips symlinks, which could loop, and names starting with '.' or '@': the
-/// NAS's own metadata folders, such as Synology's `@eaDir` in every folder.
+/// Skips symlinks, which could loop, and NAS or OS litter (see [`is_litter`]).
 fn list(library: &Path, dir: &Path, listing: &mut Listing) -> anyhow::Result<()> {
     let entries = std::fs::read_dir(dir).with_context(|| format!("list {}", dir.display()))?;
     for entry in entries {
@@ -459,7 +458,7 @@ pub(crate) fn rebuild_albums(tx: &Connection) -> anyhow::Result<()> {
         )
         .context("insert an album")?;
     }
-    // Only now that the albums exist, as `album_id` must reference one.
+    // Files join their albums only now, as `album_id` must reference one.
     for (file_id, album_id) in album_of_file {
         tx.execute(
             "UPDATE files SET album_id = ?1 WHERE id = ?2",
@@ -667,8 +666,8 @@ mod tests {
         insta::assert_snapshot!(albums.join("\n"));
     }
 
-    /// The folders checked for a folder.jpg: those holding tracks, and the
-    /// album root above disc folders, but no artist folder.
+    /// The folders checked for a folder.jpg: those holding tracks, so neither
+    /// artist folders nor the album root above disc folders.
     #[test]
     fn dirs_are_album_and_disc_folders() {
         let db = empty_index();
@@ -708,7 +707,8 @@ mod tests {
         let db = empty_index();
         let first = scan_into(&db, &library);
         assert_eq!((first.added, first.changed, first.removed), (3, 0, 0));
-        // Listed, the fake FLACs under @eaDir and .hidden.flac would be unreadable.
+        // Had they been listed, the fake FLACs under @eaDir and .hidden.flac
+        // would show as unreadable.
         assert!(first.unreadable.is_empty(), "{:?}", first.unreadable);
 
         let second = scan_into(&db, &library);

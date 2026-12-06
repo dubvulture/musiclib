@@ -7,9 +7,9 @@
 //! - `tag`: a key's old and new values, as JSON arrays;
 //! - `move`: a file's old and new path;
 //! - `cover`: a `folder.jpg` created, with the SHA-256 of its bytes as new;
-//! - `art`: a picture removed from a file, with the SHA-256 of its FLAC
-//!   PICTURE block as new, and as key where it was: `block` or `comment`. The
-//!   block itself is old, in the first row of the batch with its hash only.
+//! - `art`: a picture removed from a file. Key is where it was (`block` or
+//!   `comment`), new is the SHA-256 of its FLAC PICTURE block, and old is the
+//!   block itself, stored only in the batch's first row with that hash.
 //!
 //! Undo replays them backwards, after checking that every file still holds
 //! what the batch left.
@@ -33,10 +33,10 @@ use crate::{AppError, AppState, Notice, auth, count, covers, db, moves, notice, 
 // Guards shared by every write
 // ==============================================================================
 
-/// Held by each write, run of moves or cover fixes and undo, from the check
-/// that no file changed to the last file touched: a second click then finds
-/// the files changed, rather than changing them twice. A scan holds it too,
-/// so it never reads a file halfway through a run.
+/// Held by every write, run and undo, from the check that no file changed to
+/// the last file touched, so a second click finds the files changed rather
+/// than changing them twice. A scan holds it too, so it never reads files
+/// halfway through a run.
 static WRITES: Mutex<()> = Mutex::new(());
 
 pub fn writing() -> MutexGuard<'static, ()> {
@@ -155,7 +155,7 @@ struct Changes {
 }
 
 fn batch_changes(conn: &Connection, batch: i64) -> anyhow::Result<Changes> {
-    // Not the pictures: the History page lists them, and they weigh.
+    // Leaves out the picture blocks, which are large: callers only count them.
     let mut statement = conn
         .prepare_cached(
             "SELECT kind, path, key, iif(kind = 'art', NULL, old), new

@@ -2,8 +2,8 @@
 //!
 //! Everything here reads the index, so it is as current as the last scan.
 //! Each section lists the albums, or folders, with one kind of problem, each
-//! linked to its album page. This view only reports; fixes come with the tag
-//! editor and path enforcement.
+//! linked to its album page. This view only reports; the cover and layout
+//! sections link to the pages that fix them.
 
 use std::collections::BTreeMap;
 

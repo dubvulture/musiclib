@@ -21,8 +21,9 @@
   <progress></progress>
     {% endif %}
   {% when ScanState::Done with (summary) %}
-  {# No "files" after the counts, which would need a plural for each; the
-     sentence above says what is counted. A quick scan would show "0.0 s". #}
+  {# No "files" after the counts, which would need a plural for each: the
+     sentence above says what is counted. A scan under a second says so,
+     rather than "0.0 s". #}
   <p>
     Last scan: {{ summary.added }} new, {{ summary.changed }} changed and
     {{ summary.removed }} removed, in

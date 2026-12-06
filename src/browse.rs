@@ -81,9 +81,9 @@ pub fn artist_label(name: Option<&str>) -> &str {
 
 /// The cover of the album holding `track` (a path relative to the library).
 ///
-/// That is `folder.jpg` next to the track, or, for a track inside a
-/// `Disc N` folder, the one at the album root. Never any higher, so an artist
-/// folder's image is not mistaken for an album cover.
+/// That is the `folder.jpg` next to the track, else, for a track in a
+/// `Disc N` folder, the one at the album root. Never higher, so an artist
+/// folder's image is never taken for an album cover.
 fn cover_path(library: &Path, track: &str) -> Option<PathBuf> {
     let track = library.join(track);
     let dir = track.parent()?;

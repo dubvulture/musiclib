@@ -12,11 +12,11 @@
 //!   so every tag value stays one path segment.
 //!
 //! An album gets paths only when the fields the layout uses are present (the
-//! disc total aside), well-formed and, for album fields, the same on every track: a path built
-//! from a guess would scatter the album.
+//! disc total aside), well-formed and, for album fields, the same on every
+//! track: a path built from a guess would scatter the album.
 //!
-//! The problems view reports the files that are elsewhere; path enforcement
-//! will move them (TODO).
+//! The problems view reports the files that are elsewhere; the moves page
+//! puts them in place.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
@@ -54,8 +54,8 @@ pub fn album_paths(tracks: &[&Tags]) -> Result<Option<Vec<String>>, String> {
             _ => number(tags, field("totaldiscs")).map(Some),
         }
     })?;
-    // Many rips have no disc total. Without one, a track that names another
-    // disc than 1 leaves the number of discs, so the disc folders, unknown.
+    // Many rips have no disc total. Without one, a track on a disc other than
+    // 1 leaves the number of discs, and so the disc folders, unknown.
     let discs = match discs {
         Some(discs) => discs,
         None if (tracks.iter())

@@ -34,8 +34,8 @@ pub fn init(conn: Connection) -> anyhow::Result<Db> {
     match version {
         0 => conn.execute_batch(SCHEMA).context("create the schema")?,
         SCHEMA_VERSION => {}
-        // TODO: rebuild the index tables and migrate the journal instead
-        // (scanner step).
+        // TODO: on the first schema change, rebuild the index tables and
+        // migrate the journal instead.
         other => bail!("index has schema version {other}, expected {SCHEMA_VERSION}"),
     }
     Ok(Arc::new(Mutex::new(conn)))

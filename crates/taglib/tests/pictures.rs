@@ -1,5 +1,5 @@
 //! Embedded pictures, in PICTURE blocks or in the Vorbis comments:
-//! `picture_data` returns exactly the bytes mutagen recorded, and
+//! `picture_data` returns exactly the bytes mutagen recorded,
 //! `remove_pictures` removes the pictures and nothing else, and
 //! `add_pictures` puts back what `picture_block` read.
 

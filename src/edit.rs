@@ -522,8 +522,9 @@ fn write_batch(
     let mut written = Vec::new();
     let mut failure = None;
     for plan in plans {
-        // The journal first: a crash after the write still leaves its undo,
-        // and undo finds a change a crash kept from being written.
+        // Journal first, so a crash after the write still leaves its undo. If
+        // the crash came before the write, undo finds the old values in place
+        // and skips the file.
         let first = seq;
         {
             let mut conn = db::lock(db);
@@ -877,7 +878,7 @@ mod tests {
         let (status, body) = request(&state, "POST", "/edit/write", &form).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
 
-        // Undo refuses while a file holds something else than the write left...
+        // Undo refuses while a file holds something other than what the write left...
         let tamper = |album: &str| {
             let change = FieldChange {
                 key: "ALBUM".to_owned(),

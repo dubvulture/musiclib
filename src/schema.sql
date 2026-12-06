@@ -54,7 +54,7 @@ CREATE TABLE dirs (
 CREATE TABLE batches (
   id         INTEGER PRIMARY KEY,
   created_at INTEGER NOT NULL,
-  summary    TEXT NOT NULL,           -- "Edit tags: 12 files", "Rename album X"
+  summary    TEXT NOT NULL,           -- e.g. "Fix covers in 3 albums"
   undone_at  INTEGER
 );
 

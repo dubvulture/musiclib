@@ -434,8 +434,9 @@ fn rename_all(
 /// Renames `from` to `to`, creating `to`'s folders, never over a file.
 fn rename(library: &Path, from: &str, to: &str) -> anyhow::Result<()> {
     let target = library.join(to);
-    // shortcut: checked, then renamed; `renameat2(RENAME_NOREPLACE)` would
-    // close the gap, which only another program writing there could use.
+    // shortcut: the check and the rename are separate steps, so a file another
+    // program creates at `to` in between is replaced; use
+    // `renameat2(RENAME_NOREPLACE)` if that ever matters.
     anyhow::ensure!(target.symlink_metadata().is_err(), "{to} already exists");
     let folder = target.parent().context("check the target is in a folder")?;
     fs::create_dir_all(folder).with_context(|| format!("create {}", parent(to)))?;
