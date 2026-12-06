@@ -2,6 +2,7 @@
 name = "taglib"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 cxx = "1.0.205"
