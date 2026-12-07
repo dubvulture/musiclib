@@ -553,19 +553,6 @@ a.quiet:hover {
   background: var(--surface);
 }
 
-/* A row of a line and its buttons, as on the history page. */
-.toolbar {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-}
-
-.toolbar form {
-  margin: 0;
-}
-
 /* Breadcrumbs over a page: a back button to the parent, then the trail. */
 .crumbs {
   display: flex;
@@ -880,6 +867,7 @@ tr.disc:has(> .check > :checked) td {
 }
 
 .page-head hgroup {
+  flex: 1 1 320px;
   margin: 0;
 }
 
@@ -1589,13 +1577,56 @@ button.small {
   font-weight: 500;
 }
 
-/* Values before and after a write keep their line breaks. */
-.diff td {
-  white-space: pre-line;
+/* Cover fixes: one line per change, an icon for its kind. */
+.fixes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-h2.path {
-  font-size: 15px;
-  font-family: var(--mono);
-  font-weight: 500;
+.fixes > li {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.fixes > li:last-child {
+  border-bottom: 0;
+}
+
+.fixes p {
+  margin: 0;
+}
+
+.fixes code {
+  overflow-wrap: anywhere;
+}
+
+.fixes details {
+  margin: 4px 0 0;
+}
+
+.fixes .paths {
+  padding: 6px 0 0;
+}
+
+.fix-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius);
+}
+
+.fix-icon.create {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.fix-icon.strip {
+  background: var(--err-soft);
+  color: var(--err);
 }

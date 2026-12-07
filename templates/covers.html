@@ -4,46 +4,81 @@
 {% block problems %} aria-current="page"{% endblock %}
 
 {% block content %}
-<h1>Fix covers</h1>
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a class="back" href="/problems?kind=covers" aria-label="Back to Problems">{% include "icons/back.html" %}</a>
+  <a href="/problems?kind=covers">Problems</a><span aria-hidden="true">›</span><span aria-current="page">Fix covers</span>
+</nav>
 
-{% if albums.is_empty() %}
-<p>Nothing to fix.</p>
-{% else %}
-<p>
-  Each folder below gets a <code>folder.jpg</code>, from the art embedded in its
-  tracks or from the album root; then the art embedded in the album's tracks is
-  removed. Folders with no cover to copy are left as they are. The whole run can
-  be undone from the history.
-</p>
-
-{% for album in albums %}
-<h2 class="path"><a href="/albums/{{ album.album_id }}">{{ album.name }}</a></h2>
-<ul>
-  {% for cover in album.covers %}
-  <li>Create {{ cover.path }}, from {{ cover.source }}</li>
-  {% endfor %}
-  {% if !album.strip.is_empty() %}
-  <li>Remove the art embedded in {{ album.strip.len() }} track{{ album.strip.len()|pluralize }}</li>
+<div class="page-head">
+  <hgroup>
+    <h1>Fix covers</h1>
+    {% if albums.is_empty() %}
+    <p>Nothing to fix.</p>
+    {% else %}
+    <p>
+      Each folder gets a <code>folder.jpg</code>, from the art embedded in its
+      tracks or from the album's root; then that art leaves the tracks. Folders
+      with no cover to copy are left as they are. History can undo the run.
+    </p>
+    {% endif %}
+  </hgroup>
+  {% if !albums.is_empty() %}
+  <button type="submit" form="run">Fix {{ albums.len() }} album{{ albums.len()|pluralize }}</button>
   {% endif %}
-</ul>
+</div>
+
+{# Each album: the covers it gets, with where each comes from, then the
+   tracks whose embedded art goes, folded. #}
+{% for album in albums %}
+<section class="panel">
+  <header>
+    <h2>{{ album.name }}</h2>
+    <a href="/albums/{{ album.album_id }}" role="button" class="quiet small">Open album</a>
+  </header>
+  <ul class="fixes">
+    {% for cover in album.covers %}
+    <li>
+      <span class="fix-icon create"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg></span>
+      <div>
+        <p>Create <code>{{ cover.path }}</code></p>
+        <p class="muted">from {{ cover.source }}</p>
+      </div>
+    </li>
+    {% endfor %}
+    {% if !album.strip.is_empty() %}
+    <li>
+      <span class="fix-icon strip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></span>
+      <div>
+        <p>Remove the art embedded in {{ album.strip.len() }} track{{ album.strip.len()|pluralize }}</p>
+        <details>
+          <summary class="muted">The track{{ album.strip.len()|pluralize }}</summary>
+          <ul class="paths">
+            {% for path in album.strip %}<li>{{ path }}</li>{% endfor %}
+          </ul>
+        </details>
+      </div>
+    </li>
+    {% endif %}
+  </ul>
+</section>
 {% endfor %}
 
-<form method="post" action="/covers/run">
+{% if !albums.is_empty() %}
+<form method="post" action="/covers/run" id="run">
   {% for album in albums %}{% for file in album.files %}
   <input type="hidden" name="file" value="{{ file.size }} {{ file.mtime }} {{ file.path }}">
   {% endfor %}{% endfor %}
-  <button type="submit">Fix {{ albums.len() }} album{{ albums.len()|pluralize }}</button>
 </form>
 {% endif %}
 
 {% if !blocked.is_empty() %}
-<details>
-  <summary>{{ blocked.len() }} album{{ blocked.len()|pluralize }} cannot be fixed yet</summary>
-  <ul>
-    {% for album in blocked %}
-    <li><a href="/albums/{{ album.album_id }}">{{ album.name }}</a>: {{ album.reason }}</li>
-    {% endfor %}
-  </ul>
-</details>
+<section class="panel">
+  <header>
+    <div>
+      <h2>{{ blocked.len() }} album{{ blocked.len()|pluralize }} cannot be fixed yet</h2>
+    </div>
+  </header>
+  {% include "blocked.html" %}
+</section>
 {% endif %}
 {% endblock %}

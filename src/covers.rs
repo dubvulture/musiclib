@@ -634,8 +634,10 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{page}");
         assert!(page.contains("Fix 2 albums"), "{page}");
         for line in [
-            "Create Ebehi Hoho/2018 - Ogeb Efo Ropije/folder.jpg, from the art embedded in its tracks",
-            "Create Ose Matoj/1981 - Atuhefuh/Disc 2/folder.jpg, from Ose Matoj/1981 - Atuhefuh/folder.jpg",
+            "Create <code>Ebehi Hoho/2018 - Ogeb Efo Ropije/folder.jpg</code>",
+            "from the art embedded in its tracks",
+            "Create <code>Ose Matoj/1981 - Atuhefuh/Disc 2/folder.jpg</code>",
+            "from Ose Matoj/1981 - Atuhefuh/folder.jpg",
             "Remove the art embedded in 7 tracks",
         ] {
             assert!(page.contains(line), "{line}: {page}");
