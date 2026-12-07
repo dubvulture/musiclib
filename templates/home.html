@@ -40,7 +40,9 @@
   {% if albums.is_empty() %}
   <p>No albums match.</p>
   {% else %}
-  {% include "album_grid.html" %}
+  <div class="albums">
+    {% for album in albums %}{% include "album_card.html" %}{% endfor %}
+  </div>
   {% endif %}
 {% endif %}
 </section>

@@ -510,10 +510,49 @@ a.quiet:hover {
   margin: 0;
 }
 
+/* Breadcrumbs over a page: a back button to the parent, then the trail. */
+.crumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 18px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.crumbs a {
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.crumbs a:hover {
+  background: var(--line-soft);
+  color: var(--ink);
+}
+
+.crumbs .back {
+  display: inline-flex;
+  margin-right: 8px;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.crumbs [aria-current] {
+  padding: 4px 8px;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* Cover cards in a grid: search results and an artist's albums. */
 .albums {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 24px 20px;
 }
 
 .album {

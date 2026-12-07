@@ -4,12 +4,15 @@
 {% block library %} aria-current="page"{% endblock %}
 
 {% block content %}
-<p><a href="/">Artists</a></p>
-{# The same card as on the home page, without the link: this is its target. #}
-<article class="artist">
-  <header>
-    <h1>{{ name }}</h1>
-  </header>
-  {% include "album_grid.html" %}
-</article>
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a class="back" href="/" aria-label="Back to the library">{% include "icons/back.html" %}</a>
+  <a href="/">Library</a><span aria-hidden="true">›</span><span aria-current="page">{{ name }}</span>
+</nav>
+<hgroup>
+  <h1>{{ name }}</h1>
+  <p>{{ albums.len() }} album{{ albums.len()|pluralize }}</p>
+</hgroup>
+<div class="albums">
+  {% for album in albums %}{% include "album_card.html" %}{% endfor %}
+</div>
 {% endblock %}
