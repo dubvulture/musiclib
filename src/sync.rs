@@ -552,6 +552,11 @@ fn remove_empty_folders(root: &Path, folder: &Path) {
 // Pages
 // ==============================================================================
 
+/// Whether a sync is running.
+pub(crate) fn is_running(progress: &Progress) -> bool {
+    matches!(*lock(progress), SyncState::Running { .. })
+}
+
 #[derive(Deserialize)]
 pub struct TargetQuery {
     folder: String,
@@ -659,16 +664,27 @@ pub async fn start(
         return Ok(notice(StatusCode::BAD_REQUEST, "Cannot sync", lines));
     }
     let delete: HashSet<String> = field("delete").collect();
-    {
-        let mut current = lock(&state.sync);
+    // Marked running under the write lock, which runs check it under, so no
+    // tag write, move or cover fix changes files a sync is reading. A write
+    // under way is short: the sync waits for it.
+    let (sync, target) = (state.sync.clone(), folder.clone());
+    let started = tokio::task::spawn_blocking(move || {
+        let _writing = journal::writing();
+        let mut current = lock(&sync);
         if matches!(*current, SyncState::Running { .. }) {
-            return Ok(Redirect::to("/sync").into_response());
+            return false;
         }
         *current = SyncState::Running {
-            target: folder.clone(),
+            target,
             done: 0,
             total: 0,
         };
+        true
+    })
+    .await
+    .context("join the starting thread")?;
+    if !started {
+        return Ok(Redirect::to("/sync").into_response());
     }
     let progress = state.sync.clone();
     tokio::spawn(async move {

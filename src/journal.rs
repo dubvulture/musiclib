@@ -27,7 +27,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::edit::{self, KeyChange};
 use crate::scan::{self, OnDisk};
-use crate::{AppError, AppState, Notice, auth, count, covers, db, moves, notice, page};
+use crate::{AppError, AppState, Notice, auth, count, covers, db, moves, notice, page, sync};
 
 // ==============================================================================
 // Guards shared by every write
@@ -52,9 +52,19 @@ pub fn scan_running() -> Response {
     )
 }
 
+/// The answer to a write asked for while a mirror sync runs, which reads
+/// the files a write would change or move.
+pub fn sync_running() -> Response {
+    notice(
+        StatusCode::CONFLICT,
+        "A mirror sync is running",
+        vec!["Try again once the sync ends.".to_owned()],
+    )
+}
+
 /// Runs `write` on a blocking thread, holding the write lock, unless a scan
-/// is running. Every handler that changes the library or undoes a batch goes
-/// through here, so none can skip either guard.
+/// or a mirror sync is running. Every handler that changes the library or
+/// undoes a batch goes through here, so none can skip these guards.
 pub async fn guarded(
     state: &AppState,
     write: impl FnOnce(db::Db, PathBuf) -> anyhow::Result<Response> + Send + 'static,
@@ -62,9 +72,18 @@ pub async fn guarded(
     if scan::is_running(&state.scan) {
         return Ok(scan_running());
     }
-    let (db, library) = (state.db.clone(), state.library_dir.clone());
+    let (db, library, sync) = (
+        state.db.clone(),
+        state.library_dir.clone(),
+        state.sync.clone(),
+    );
     let response = tokio::task::spawn_blocking(move || {
         let _writing = writing();
+        // Checked under the lock, which a sync takes to start: neither can
+        // begin while the other does.
+        if sync::is_running(&sync) {
+            return Ok(sync_running());
+        }
         write(db, library)
     })
     .await
@@ -440,6 +459,21 @@ pub async fn undo(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sync::SyncState;
+    use crate::test_support::{PASSWORD, request, state};
+
+    #[tokio::test]
+    async fn writes_wait_for_a_running_sync() {
+        let state = state(PASSWORD);
+        *state.sync.lock().expect("fresh lock") = SyncState::Running {
+            target: "aac".to_owned(),
+            done: 0,
+            total: 4,
+        };
+        let (status, body) = request(&state, "POST", "/history/1/undo", "").await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(body.contains("A mirror sync is running"), "{body}");
+    }
 
     #[test]
     fn days_are_named_in_full_unless_recent() {
