@@ -11,8 +11,9 @@
 <body>
   {#- The sidebar. A page marks its section by filling one of the blocks
       library, problems, history or mirrors with aria-current="page"; the
-      home page fills search_attrs, so typing searches in place. The "!" on
-      Problems and a running scan's mark load after the page (see nav.rs). #}
+      home page fills search_attrs, so typing searches in place. The marks on
+      Problems and Mirrors, and a running scan's, load after the page (see
+      nav.rs). #}
   {% block nav %}
   <header class="phone-bar">
     <a class="brand" href="/"><span class="logo"></span>musiclib</a>
@@ -47,6 +48,7 @@
       <a href="/targets"{% block mirrors %}{% endblock %}>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
         Mirrors
+        <span hx-get="/nav/mirrors" hx-trigger="load" hx-swap="outerHTML"></span>
       </a>
     </nav>
     <div class="side-foot">

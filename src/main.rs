@@ -55,6 +55,10 @@ pub struct AppState {
     workers: usize,
     /// Whether the index has problems, for the sidebar.
     problems_seen: nav::ProblemsSeen,
+    /// Whether a mirror needs a sync, for the sidebar.
+    mirrors_seen: nav::MirrorsSeen,
+    /// How many syncs have ended: a mirror's status may change with each.
+    syncs_finished: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl AppState {
@@ -80,6 +84,8 @@ impl AppState {
             workers: std::thread::available_parallelism()
                 .map_or(1, |cores| cores.get().saturating_sub(1).max(1)),
             problems_seen: nav::ProblemsSeen::default(),
+            mirrors_seen: nav::MirrorsSeen::default(),
+            syncs_finished: Default::default(),
         }
     }
 }
@@ -120,6 +126,7 @@ pub fn app(state: AppState) -> Router {
         .route("/targets/sync", get(sync::preview).post(sync::start))
         .route("/sync", get(sync::status))
         .route("/nav/problems", get(nav::problems))
+        .route("/nav/mirrors", get(nav::mirrors))
         .route("/nav/scan", get(nav::scan))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),

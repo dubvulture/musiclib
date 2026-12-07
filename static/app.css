@@ -361,6 +361,13 @@ button:hover,
   font-weight: 700;
 }
 
+/* Drawn as light as the "!" beside it. */
+.flag .icon {
+  width: 11px;
+  height: 11px;
+  stroke-width: 2;
+}
+
 .scan-mark {
   display: flex;
   align-items: center;

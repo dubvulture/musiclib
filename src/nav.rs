@@ -1,9 +1,11 @@
 //! The sidebar's live marks: a "!" on Problems when the last scan found any,
-//! and a running scan's progress.
+//! circling arrows on Mirrors when one needs a sync, and a running scan's
+//! progress.
 //!
 //! The sidebar asks for each mark with htmx once a page has loaded, so no
 //! page handler needs to know about them; without script they do not show.
 
+use std::sync::atomic::Ordering;
 use std::sync::{Mutex, PoisonError};
 
 use anyhow::Context;
@@ -11,7 +13,7 @@ use axum::extract::State;
 use axum::response::{Html, IntoResponse, Response};
 
 use crate::scan::ScanState;
-use crate::{AppError, AppState, db, problems};
+use crate::{AppError, AppState, db, problems, sync, targets};
 
 /// Whether the index had problems, and the connection's change count when
 /// that was checked: listing problems reads every album, so it is checked
@@ -39,6 +41,67 @@ pub async fn problems(State(state): State<AppState>) -> Result<Response, AppErro
     .await?;
     let html = if any {
         r#"<span class="flag" title="The last scan found problems">!<span class="visually-hidden"> (problems found)</span></span>"#
+    } else {
+        "<span></span>"
+    };
+    Ok(Html(html).into_response())
+}
+
+/// Whether a mirror needed a sync, and what that answer was computed from:
+/// the index's change count, how many syncs had ended, and each mirror
+/// folder with the time its settings were last written. Planning reads
+/// every mirror folder, so it runs again only once one of those moved.
+pub type MirrorsSeen = std::sync::Arc<Mutex<Option<((i64, u64, Vec<String>), bool)>>>;
+
+/// Each folder in `mirrors` with its settings file's modification time,
+/// which a new, adopted or saved mirror changes.
+fn manifests(mirrors: &std::path::Path) -> Vec<String> {
+    let mut found: Vec<String> = std::fs::read_dir(mirrors)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| {
+            let written = std::fs::metadata(entry.path().join(targets::MANIFEST))
+                .and_then(|metadata| metadata.modified())
+                .ok();
+            format!("{:?} {written:?}", entry.file_name())
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// The mark on Mirrors: circling arrows if a mirror needs a sync, else an
+/// empty span. None while a sync runs, which the sync page shows.
+pub async fn mirrors(State(state): State<AppState>) -> Result<Response, AppError> {
+    if sync::is_running(&state.sync) {
+        return Ok(Html("<span></span>").into_response());
+    }
+    let seen = state.mirrors_seen.clone();
+    let syncs = state.syncs_finished.load(Ordering::Relaxed);
+    let (db, library, mirrors) = (
+        state.db.clone(),
+        state.library_dir.clone(),
+        state.mirrors_dir.clone(),
+    );
+    let any = tokio::task::spawn_blocking(move || {
+        let changes: i64 = db::lock(&db)
+            .query_row("SELECT total_changes()", [], |row| row.get(0))
+            .context("count the index's changes")?;
+        let key = (changes, syncs, manifests(&mirrors));
+        if let Some((at, any)) = &*seen.lock().unwrap_or_else(PoisonError::into_inner)
+            && *at == key
+        {
+            return anyhow::Ok(*any);
+        }
+        let any = targets::any_to_sync(&db, &library, &mirrors)?;
+        *seen.lock().unwrap_or_else(PoisonError::into_inner) = Some((key, any));
+        Ok(any)
+    })
+    .await
+    .context("join the mirrors thread")??;
+    let html = if any {
+        r#"<span class="flag" title="A mirror needs a sync"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.3L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4.3L20 15M20 20v-5h-5"/></svg><span class="visually-hidden"> (a mirror needs a sync)</span></span>"#
     } else {
         "<span></span>"
     };

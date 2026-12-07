@@ -687,6 +687,7 @@ pub async fn start(
         return Ok(Redirect::to("/sync").into_response());
     }
     let progress = state.sync.clone();
+    let finished = state.syncs_finished.clone();
     tokio::spawn(async move {
         let job = {
             let progress = progress.clone();
@@ -722,6 +723,7 @@ pub async fn start(
             eprintln!("error: sync: {error}");
         }
         *lock(&progress) = outcome;
+        finished.fetch_add(1, Ordering::Relaxed);
     });
     Ok(Redirect::to("/sync").into_response())
 }
@@ -953,6 +955,8 @@ mod tests {
         assert!(page.contains("4 to encode"), "{page}");
         let (_, page) = request(&state, "GET", "/targets", "").await;
         assert!(page.contains(r#"<span class="chip">4 to encode"#), "{page}");
+        let (_, mark) = request(&state, "GET", "/nav/mirrors", "").await;
+        assert!(mark.contains("A mirror needs a sync"), "{mark}");
 
         let (status, _) = request(&state, "POST", "/targets/sync", "folder=aac").await;
         assert_eq!(status, StatusCode::SEE_OTHER);
@@ -970,5 +974,10 @@ mod tests {
         assert!(page.contains("the mirror is in sync"), "{page}");
         let (_, page) = request(&state, "GET", "/targets", "").await;
         assert!(page.contains("In sync · 4 files"), "{page}");
+        let (_, mark) = request(&state, "GET", "/nav/mirrors", "").await;
+        assert_eq!(
+            mark, "<span></span>",
+            "the ended sync is taken into account"
+        );
     }
 }

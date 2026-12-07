@@ -267,6 +267,17 @@ struct Status {
     text: String,
 }
 
+/// Whether any target needs a sync, or its status is unknown: the sidebar's
+/// mark on Mirrors.
+pub(crate) fn any_to_sync(db: &db::Db, library: &Path, mirrors: &Path) -> anyhow::Result<bool> {
+    Ok(discover(mirrors)?.iter().any(|entry| match entry {
+        Folder::Target { folder, manifest } => {
+            !status(db, library, &mirrors.join(folder), &manifest.profile).in_sync
+        }
+        _ => false,
+    }))
+}
+
 /// The status of the target in `target`, from the plan its sync would run.
 ///
 /// shortcut: plans every target on each visit, reading its whole folder;
