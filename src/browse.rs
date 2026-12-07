@@ -266,6 +266,7 @@ pub async fn artist(
 struct Track {
     path: String,
     disc: String,
+    duration_ms: i64,
     number: String,
     title: String,
     artist: String,
@@ -283,6 +284,15 @@ struct AlbumPage {
     year: String,
     has_cover: bool,
     multi_disc: bool,
+    /// The tracks by disc; one group, unlabelled, for a single disc.
+    discs: Vec<Disc>,
+    track_count: usize,
+    /// The album's total length, as `m:ss`.
+    length: String,
+}
+
+struct Disc {
+    label: String,
     tracks: Vec<Track>,
 }
 
@@ -333,12 +343,11 @@ pub async fn album(
                     .file_stem()
                     .map(|stem| stem.to_string_lossy().into_owned())
                     .unwrap_or_default();
+                let duration_ms = row.get::<_, Option<i64>>(1)?;
                 let track = Track {
                     path: path.clone(),
-                    duration: row
-                        .get::<_, Option<i64>>(1)?
-                        .map(format_duration)
-                        .unwrap_or_default(),
+                    duration_ms: duration_ms.unwrap_or_default(),
+                    duration: duration_ms.map(format_duration).unwrap_or_default(),
                     disc: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
                     number: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
                     title: row.get::<_, Option<String>>(4)?.unwrap_or(fallback_title),
@@ -358,6 +367,23 @@ pub async fn album(
 
         let has_cover = first_track.is_some_and(|path| cover_path(&library, &path).is_some());
         let multi_disc = tracks.iter().any(|t| t.disc != tracks[0].disc);
+        let track_count = tracks.len();
+        let length = format_duration(tracks.iter().map(|t| t.duration_ms).sum());
+
+        // The tracks arrive sorted by disc: start a group at each change.
+        let mut discs: Vec<Disc> = Vec::new();
+        for track in tracks {
+            match discs.last_mut() {
+                Some(disc) if disc.tracks[0].disc == track.disc => disc.tracks.push(track),
+                _ => discs.push(Disc {
+                    label: match track.disc.as_str() {
+                        "" => "No disc number".to_owned(),
+                        number => format!("Disc {number}"),
+                    },
+                    tracks: vec![track],
+                }),
+            }
+        }
         Ok(Some(AlbumPage {
             id,
             title: title.unwrap_or_else(|| "Unknown album".to_owned()),
@@ -366,7 +392,9 @@ pub async fn album(
             year: year.unwrap_or_default(),
             has_cover,
             multi_disc,
-            tracks,
+            discs,
+            track_count,
+            length,
         }))
     })
     .await?;

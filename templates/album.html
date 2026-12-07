@@ -4,14 +4,15 @@
 {% block library %} aria-current="page"{% endblock %}
 
 {% block content %}
-<p>
-  <a href="/">Artists</a> ›
-  {% if let Some(name) = artist_name %}
-  <a href="/artist?name={{ name|urlencode }}">{{ artist }}</a>
-  {% else %}
-  <a href="/artist">{{ artist }}</a>
-  {% endif %}
-</p>
+{% let artist_href -%}
+{% if let Some(name) = artist_name %}/artist?name={{ name|urlencode }}{% else %}/artist{% endif %}
+{%- endlet %}
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a class="back" href="{{ artist_href }}" aria-label="Back to {{ artist }}">{% include "icons/back.html" %}</a>
+  <a href="/">Library</a><span aria-hidden="true">›</span>
+  <a href="{{ artist_href }}">{{ artist }}</a><span aria-hidden="true">›</span>
+  <span aria-current="page">{{ title }}</span>
+</nav>
 
 <div class="album-head">
   {% if has_cover %}
@@ -19,34 +20,101 @@
   {% endif %}
   <hgroup>
     <h1>{{ title }}</h1>
-    <p>{{ artist }}{% if !year.is_empty() %} · {{ year }}{% endif %}</p>
+    <p class="album-by"><a href="{{ artist_href }}">{{ artist }}</a>{% if !year.is_empty() %} · {{ year }}{% endif %}</p>
+    <p>
+      {{ track_count }} track{{ track_count|pluralize }}{% if multi_disc %} on {{ discs.len() }} discs{% endif %}
+      · {{ length }}
+    </p>
   </hgroup>
+  <a href="/moves?album={{ id }}" role="button" class="quiet">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 13h6M13 10.5l2.5 2.5-2.5 2.5"/></svg>
+    Move to layout
+  </a>
 </div>
 
-{# Edits the ticked tracks; all are ticked to start with. #}
-<form method="get" action="/edit">
-<button type="submit" class="quiet">Edit tags</button>
-<a href="/moves?album={{ id }}" role="button" class="quiet">Move to layout</a>
-<table>
-  <thead>
-    <tr>
-      <th></th>
-      {% if multi_disc %}<th>Disc</th>{% endif %}
-      <th>#</th><th>Title</th><th>Artist</th><th>Length</th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for track in tracks %}
-    <tr>
-      <td><input type="checkbox" name="file" value="{{ track.path }}" checked aria-label="Edit {{ track.title }}"></td>
-      {% if multi_disc %}<td>{{ track.disc }}</td>{% endif %}
-      <td>{{ track.number }}</td>
-      <td>{{ track.title }}</td>
-      <td>{{ track.artist }}</td>
-      <td>{{ track.duration }}</td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
+{# Edits the ticked tracks; all are ticked to start with. The select-all and
+   per-disc boxes need the script below, so they start hidden: without it
+   each track is ticked by hand. #}
+<form method="get" action="/edit" class="tracks">
+  <div class="tracks-bar">
+    <label hidden><input type="checkbox" id="select-all" checked> <span id="selected"></span></label>
+    <button type="submit">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>
+      <span id="edit-label">Edit tags</span>
+    </button>
+  </div>
+  <div class="scroll">
+    <table>
+      <thead>
+        <tr><th class="check"></th><th class="num">#</th><th>Title</th><th>Artist</th><th class="num">Length</th></tr>
+      </thead>
+      {% for disc in discs %}
+      {% let disc_index = loop.index %}
+      <tbody>
+        {% if multi_disc %}
+        <tr class="disc">
+          <td class="check"><input type="checkbox" data-disc-box="{{ disc_index }}" checked hidden aria-label="Select {{ disc.label }}"></td>
+          <th colspan="4" scope="rowgroup">{{ disc.label }}</th>
+        </tr>
+        {% endif %}
+        {% for track in disc.tracks %}
+        <tr>
+          <td class="check"><input type="checkbox" name="file" value="{{ track.path }}" checked data-disc="{{ disc_index }}" aria-label="Select {{ track.title }}"></td>
+          <td class="num">{{ track.number }}</td>
+          <td>{{ track.title }}</td>
+          <td>{{ track.artist }}</td>
+          <td class="num">{{ track.duration }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% endfor %}
+    </table>
+  </div>
 </form>
+
+<script>
+  // Select all, select a disc, and the count on the Edit tags button. Each
+  // box ticks or unticks its tracks; any change sets the boxes above it to
+  // ticked, unticked or partly ticked.
+  {
+    const form = document.querySelector("form.tracks");
+    const tracks = [...form.querySelectorAll('input[name="file"]')];
+    const all = form.querySelector("#select-all");
+    const discBoxes = [...form.querySelectorAll("[data-disc-box]")];
+    const selected = form.querySelector("#selected");
+    const editLabel = form.querySelector("#edit-label");
+    const button = editLabel.parentElement;
+    const tracksOf = (box) => tracks.filter((track) => track.dataset.disc === box.dataset.discBox);
+
+    // Sets `box` from the tracks it stands for; returns how many are ticked.
+    const reflect = (box, list) => {
+      const ticked = list.filter((track) => track.checked).length;
+      box.checked = ticked === list.length;
+      box.indeterminate = ticked > 0 && ticked < list.length;
+      return ticked;
+    };
+
+    const update = () => {
+      discBoxes.forEach((box) => reflect(box, tracksOf(box)));
+      const ticked = reflect(all, tracks);
+      selected.textContent = ticked === tracks.length && ticked > 1
+        ? `All ${ticked} tracks selected`
+        : `${ticked} of ${tracks.length} selected`;
+      editLabel.textContent = `Edit tags of ${ticked} track${ticked === 1 ? "" : "s"}`;
+      button.disabled = ticked === 0;
+    };
+
+    all.addEventListener("change", () => {
+      tracks.forEach((track) => { track.checked = all.checked; });
+      update();
+    });
+    discBoxes.forEach((box) => box.addEventListener("change", () => {
+      tracksOf(box).forEach((track) => { track.checked = box.checked; });
+      update();
+    }));
+    tracks.forEach((track) => track.addEventListener("change", update));
+    [all.parentElement, ...discBoxes].forEach((element) => { element.hidden = false; });
+    update();
+  }
+</script>
 {% endblock %}

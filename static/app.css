@@ -57,6 +57,11 @@
   box-sizing: border-box;
 }
 
+/* `hidden` wins over the display rules below, such as label's. */
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -585,8 +590,10 @@ a.quiet:hover {
   font-size: 12px;
 }
 
+/* The album page: cover, title and the Move button, then the tracks. */
 .album-head {
   display: flex;
+  flex-wrap: wrap;
   gap: 24px;
   align-items: end;
   margin-bottom: 24px;
@@ -597,6 +604,86 @@ a.quiet:hover {
   aspect-ratio: 1;
   object-fit: cover;
   border-radius: var(--radius);
+}
+
+.album-head hgroup {
+  flex: 1;
+  margin: 0;
+}
+
+.album-head .album-by {
+  color: var(--ink);
+  font-size: 17px;
+}
+
+.album-head .album-by a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.album-head .album-by a:hover {
+  text-decoration: underline;
+}
+
+.tracks {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.tracks-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.tracks-bar label {
+  margin: 0;
+  font-size: 15px;
+}
+
+.tracks table {
+  margin: 0;
+  border: 0;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+th.check,
+td.check {
+  width: 44px;
+  padding-right: 0;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+tr.disc td,
+tr.disc th {
+  background: #f7f7f8;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  padding-block: 7px;
+}
+
+/* A ticked track, the ones Edit tags will open. */
+tr:has(> .check > :checked) td {
+  background: #fffaf5;
+}
+
+tr.disc:has(> .check > :checked) td {
+  background: #f7f7f8;
 }
 
 /* The library: one bin per artist, as in a record shop. The artist's name
