@@ -4,21 +4,39 @@
 {% block mirrors %} aria-current="page"{% endblock %}
 
 {% block content %}
-<h1>Mirrors</h1>
+<hgroup>
+  <h1>Mirrors</h1>
+  {% if error.is_none() %}
+  <p>
+    Copies of the library in another format, one folder each in <code>{{ mirrors }}</code>,
+    kept in sync with it. Changing a mirror's settings re-encodes all its files
+    at the next sync.
+  </p>
+  {% endif %}
+</hgroup>
 {% if let Some(error) = error %}
 <p>The mirrors folder cannot be listed: {{ error }}</p>
 {% else %}
-<p>
-  Each folder in <code>{{ mirrors }}</code> can hold a mirror of the library in
-  another format, kept in sync with it. Changing a mirror's settings re-encodes
-  all its files at the next sync.
-</p>
 
-<h2>Targets</h2>
+{# Each mirror: Sync in its header, apart from the settings form and its Save
+   button below: one acts on the files, the other on the settings. #}
 {% for entry in folders %}
   {% if let Folder::Target { folder, manifest } = entry %}
-<article>
-  <form method="post" action="/targets/save">
+<section class="panel">
+  <header>
+    <div>
+      <h2>{{ manifest.name }}</h2>
+      <p>
+        Folder <code>{{ folder }}</code>, settings <code>{{ manifest.profile.hash() }}</code>
+        {%- if !manifest.history.is_empty() %}, {{ manifest.history.len() }} earlier setting{{ manifest.history.len()|pluralize }} still used by some files{% endif %}
+      </p>
+    </div>
+    <a href="/targets/sync?folder={{ folder|urlencode }}" role="button">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.3L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4.3L20 15M20 20v-5h-5"/></svg>
+      Sync…
+    </a>
+  </header>
+  <form method="post" action="/targets/save" class="mirror-form">
     <input type="hidden" name="folder" value="{{ folder }}">
     <label>Name <input name="name" value="{{ manifest.name }}" required></label>
     <label>Settings
@@ -33,12 +51,12 @@
         {% endfor %}
       </select>
     </label>
-    <small>Folder <code>{{ folder }}</code>, settings <code>{{ manifest.profile.hash() }}</code>
-      {%- if !manifest.history.is_empty() %}, {{ manifest.history.len() }} earlier setting{{ manifest.history.len()|pluralize }} still used by some files{% endif %}.</small>
-    <button type="submit" class="quiet">Save</button>
-    <a href="/targets/sync?folder={{ folder|urlencode }}" role="button" class="quiet">Sync…</a>
+    <button type="submit" class="quiet">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v5h8M7 21v-7h10v7"/></svg>
+      Save
+    </button>
   </form>
-</article>
+</section>
   {% endif %}
 {% endfor %}
 {% if self.count("target") == 0 %}
@@ -46,18 +64,18 @@
 {% endif %}
 
 {% if self.count("unmanaged") > 0 %}
-<h2>Unmanaged folders</h2>
-<p>
+<h2 class="section-title">Unmanaged folders</h2>
+<p class="help">
   These folders have no settings, so they are not synced: perhaps mirrors whose
   <code>.musiclib.toml</code> was lost. Adopting one keeps the files made with
   the settings chosen, and re-encodes the others.
 </p>
 {% for entry in folders %}
   {% if let Folder::Unmanaged { folder } = entry %}
-<article>
-  <form method="post" action="/targets/save">
+<section class="panel">
+  <header><h2><code>{{ folder }}</code></h2></header>
+  <form method="post" action="/targets/save" class="mirror-form">
     <input type="hidden" name="folder" value="{{ folder }}">
-    <p><code>{{ folder }}</code></p>
     <label>Name <input name="name" value="{{ folder }}" required></label>
     <label>Settings
       <select name="preset">
@@ -66,14 +84,14 @@
     </label>
     <button type="submit" class="quiet">Adopt</button>
   </form>
-</article>
+</section>
   {% endif %}
 {% endfor %}
 {% endif %}
 
 {% if self.count("broken") > 0 %}
-<h2>Unreadable settings</h2>
-<p>These folders are not synced until their <code>.musiclib.toml</code> is fixed by hand.</p>
+<h2 class="section-title">Unreadable settings</h2>
+<p class="help">These folders are not synced until their <code>.musiclib.toml</code> is fixed by hand.</p>
 <ul>
   {% for entry in folders %}
     {% if let Folder::Broken { folder, error } = entry %}
@@ -83,18 +101,27 @@
 </ul>
 {% endif %}
 
-<h2>New mirror</h2>
-<form method="post" action="/targets/new">
-  <label>Name <input name="name" placeholder="AAC for phone" required></label>
-  <label>Folder <input name="folder" placeholder="aac" required>
-    <small>A new folder in <code>{{ mirrors }}</code>. It cannot be renamed later; the name can.</small>
-  </label>
-  <label>Settings
-    <select name="preset">
-      {% for preset in presets %}<option value="{{ preset.id }}">{{ preset.label }}</option>{% endfor %}
-    </select>
-  </label>
-  <button type="submit">Create</button>
-</form>
+{# The browser checks the required fields before sending, and the styles
+   mark the ones left empty. #}
+<section class="panel">
+  <header><h2>New mirror</h2></header>
+  <form method="post" action="/targets/new" class="new-mirror">
+    <label>Name <input name="name" placeholder="AAC for phone" required></label>
+    <label>Folder <input name="folder" placeholder="aac" required>
+      <small>A new folder in <code>{{ mirrors }}</code>. It cannot be renamed later; the name can.</small>
+    </label>
+    <label>Settings
+      <select name="preset">
+        {% for preset in presets %}<option value="{{ preset.id }}">{{ preset.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <div class="form-end">
+      <button type="submit">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        Create mirror
+      </button>
+    </div>
+  </form>
+</section>
 {% endif %}
 {% endblock %}

@@ -202,7 +202,10 @@ textarea {
   font: 16px/1.45 var(--sans);
 }
 
-[aria-invalid="true"] {
+/* A field the server refused, or a required one left empty once the
+   person has tried to send the form. */
+[aria-invalid="true"],
+:is(input, select, textarea):user-invalid {
   border-color: var(--err) !important;
   box-shadow: 0 0 0 3px var(--err-soft);
 }
@@ -1180,6 +1183,52 @@ button.small {
 
 .entries li > a:hover {
   text-decoration: underline;
+}
+
+/* Mirrors: a mirror's settings form, its fields side by side; the new
+   mirror form in two columns. */
+.mirror-form,
+.new-mirror {
+  display: grid;
+  gap: 14px;
+  align-items: end;
+  padding: 16px 18px;
+  margin: 0;
+}
+
+.mirror-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+}
+
+.new-mirror {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+
+.mirror-form label,
+.new-mirror label {
+  margin: 0;
+}
+
+.new-mirror .form-end {
+  align-self: end;
+}
+
+.new-mirror small {
+  display: block;
+  margin-top: 6px;
+  font-weight: 400;
+}
+
+.section-title {
+  margin-top: 28px;
+}
+
+@media (max-width: 700px) {
+  .mirror-form,
+  .new-mirror {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Values before and after a write keep their line breaks. */

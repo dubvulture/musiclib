@@ -57,7 +57,7 @@ impl Preset {
 pub const PRESETS: &[Preset] = &[
     Preset {
         id: "aac-vbr5",
-        label: "AAC, VBR 5 (about 210 kbps)",
+        label: "AAC, VBR 5 (~210 kbps)",
         args: &["-m", "5", "-w", "20000", "-G", "2"],
     },
     Preset {
