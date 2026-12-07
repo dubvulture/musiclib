@@ -241,7 +241,7 @@ Each step ends with its tests passing.
    - missing `folder.jpg`;
    - embedded art;
    - path ≠ layout.
-7. **Tag editor**, Mp3tag-style: multi-select, mixed values shown as `<multiple>`. Diff preview → write → undo. Writes name files (4.2).
+7. **Tag editor**, Mp3tag-style: multi-select; a field the tracks disagree on starts empty, its values as a hint. An empty box changes nothing; a field's bin removes it. Diff preview → write → undo. Writes name files (4.2).
    - The fields the path layout reads (4.8) can be changed, not removed. Keys other formats leave, useless in FLAC (`ITUNSMPB`), start marked for removal.
 8. **Path enforcement:** rename plan → preview → run → undo. Runs name files (4.2). **Review stop.**
 9. **Targets:**

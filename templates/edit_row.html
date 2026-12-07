@@ -12,7 +12,8 @@
     {%- if let Some(why) = row.leftover %} <small>{{ why }}</small>{% endif %}
   </label>
   <textarea id="{{ row.id() }}" name="tag:{{ row.key }}" rows="{{ row.lines() }}"
-            {%- if row.locked && row.empty %} placeholder="Needed by the folder layout"{% endif %}>
+            {%- if let Some(hint) = row.differs %} placeholder="{{ hint }}"
+            {%- else if row.locked && row.empty %} placeholder="Needed by the folder layout"{% endif %}>
 {{ row.text }}</textarea>
   {% if row.locked %}
   <span class="lock" title="Needed by the folder layout: it can be changed, not removed">

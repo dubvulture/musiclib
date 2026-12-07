@@ -75,6 +75,9 @@
   {% for (key, text) in texts %}
   <input type="hidden" name="tag:{{ key }}" value="{{ text }}">
   {% endfor %}
+  {% for key in removed %}
+  <input type="hidden" name="remove" value="{{ key }}">
+  {% endfor %}
 </form>
 {% endif %}
 {% endblock %}

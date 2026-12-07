@@ -3,8 +3,9 @@
 //!
 //! The album page sends the paths of the ticked tracks. The form shows each
 //! field once for all of them: its values, one per line, when every track
-//! agrees, else `<multiple>`, which changes nothing unless replaced. A
-//! preview lists every change per file; only then are the files written,
+//! agrees, else an empty box whose hint names the tracks' values. A box left
+//! empty changes nothing; only a field's bin removes it. A preview lists
+//! every change per file; only then are the files written,
 //! each change recorded in the undo journal first. The history page undoes a
 //! whole edit.
 //!
@@ -12,7 +13,7 @@
 //! form carries each file's size and modification time as it saw them: a
 //! file changed since, by another tagger or a rescan, stops the write.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::Context;
@@ -34,8 +35,6 @@ use crate::{AppError, AppState, Notice, count, db, journal, layout, notice, page
 
 /// What the form shows where the selected tracks disagree. Left as it is, it
 /// changes nothing.
-const MULTIPLE: &str = "<multiple>";
-
 /// Keys the editor marks for removal up front, with why: left by other
 /// formats, they mean nothing in a FLAC file. The mark can be undone.
 const LEFTOVERS: &[(&str, &str)] = &[(
@@ -98,10 +97,13 @@ struct Row {
     /// A field's label, or the extra key.
     label: String,
     field: Option<&'static CanonicalField>,
-    /// The values, one per line, when every track agrees; else `MULTIPLE`.
+    /// The values, one per line, when every track agrees; else empty.
     text: String,
     /// No selected track has a value.
     empty: bool,
+    /// The tracks disagree: the box starts empty, with this hint naming
+    /// their values.
+    differs: Option<String>,
     /// The layout needs it: it can be changed, not removed.
     locked: bool,
     /// Why the form starts with it marked for removal, for a leftover key.
@@ -121,17 +123,20 @@ impl Row {
             field,
             text: String::new(),
             empty: true,
+            differs: None,
             locked: false,
             leftover: None,
         };
         let mut texts: Vec<String> = (tracks.iter())
-            .map(|track| row.values(track).join("\n"))
+            .map(|track| row.values(track).join("; "))
             .collect();
+        // Numbers in their order (1, 2, 10), then the rest alphabetically.
+        texts.sort_by_key(|text| (text.parse::<u64>().map_err(|_| ()), text.clone()));
         texts.dedup();
-        row.text = match &texts[..] {
-            [text] => text.clone(),
-            _ => MULTIPLE.to_owned(),
-        };
+        match &texts[..] {
+            [_] => row.text = row.values(&tracks[0]).join("\n"),
+            _ => row.differs = Some(differs(&texts)),
+        }
         row.empty = tracks.iter().all(|track| row.values(track).is_empty());
         row
     }
@@ -163,6 +168,27 @@ impl Row {
     fn lines(&self) -> usize {
         self.text.lines().count().clamp(1, 8)
     }
+}
+
+/// The hint of a box whose tracks disagree: how many values, and the first
+/// few. A track without the field counts as "none".
+fn differs(texts: &[String]) -> String {
+    const SHOWN: usize = 3;
+    const LONGEST: usize = 30;
+    let shown: Vec<String> = (texts.iter())
+        .take(SHOWN)
+        .map(|text| match text.chars().count() {
+            0 => "none".to_owned(),
+            n if n > LONGEST => format!("{}…", text.chars().take(LONGEST).collect::<String>()),
+            _ => text.clone(),
+        })
+        .collect();
+    let more = if texts.len() > SHOWN { ", …" } else { "" };
+    format!(
+        "Different on each track, {} values: {}{more}",
+        texts.len(),
+        shown.join(", ")
+    )
 }
 
 /// Every canonical field, then every extra key that any of `tracks` holds.
@@ -197,6 +223,8 @@ fn rows(tracks: &[Track]) -> Vec<Row> {
 pub(crate) struct Submission {
     pub files: Vec<OnDisk>,
     texts: HashMap<String, String>,
+    /// The keys whose bin was ticked.
+    removed: HashSet<String>,
 }
 
 impl Submission {
@@ -204,7 +232,7 @@ impl Submission {
     pub fn parse(form: Vec<(String, String)>) -> Option<Self> {
         let mut files: Vec<OnDisk> = Vec::new();
         let mut texts = HashMap::new();
-        let mut removed = Vec::new();
+        let mut removed = HashSet::new();
         for (name, value) in form {
             if name == "file" {
                 // "size mtime path", as `edit.html` writes it.
@@ -218,15 +246,14 @@ impl Submission {
             } else if let Some(key) = name.strip_prefix("tag:") {
                 texts.insert(key.to_owned(), value);
             } else if name == "remove" {
-                removed.push(value);
+                removed.insert(value);
             }
         }
-        // A key marked for removal goes, whatever its box holds: an empty
-        // text removes a key.
-        for key in removed {
-            texts.insert(key, String::new());
-        }
-        (!files.is_empty()).then_some(Self { files, texts })
+        (!files.is_empty()).then_some(Self {
+            files,
+            texts,
+            removed,
+        })
     }
 
     fn paths(&self) -> Vec<String> {
@@ -239,18 +266,30 @@ struct Edit<'a> {
     row: &'a Row,
     /// As submitted, with LF line breaks: sent again with the write.
     text: String,
+    /// Removed by its bin; `values` is then empty.
+    removed: bool,
     values: Vec<String>,
 }
 
-/// The rows whose text the form changed, with their new values.
-fn edits<'a>(rows: &'a [Row], texts: &HashMap<String, String>) -> Vec<Edit<'a>> {
+/// The rows the form changed, with their new values: a ticked bin removes
+/// its key, whatever its box holds; a box left empty, or emptied, changes
+/// nothing; any other text that differs replaces the values.
+fn edits<'a>(rows: &'a [Row], submission: &Submission) -> Vec<Edit<'a>> {
     // Browsers send a textarea's line breaks as CRLF and show a lone CR as
     // one, so both texts compare with every line break as LF.
     let lf = |text: &str| text.replace("\r\n", "\n").replace('\r', "\n");
     (rows.iter())
         .filter_map(|row| {
-            let text = lf(texts.get(&row.key)?);
-            if text == lf(&row.text) {
+            if submission.removed.contains(&row.key) {
+                return (!row.empty).then(|| Edit {
+                    row,
+                    text: String::new(),
+                    removed: true,
+                    values: Vec::new(),
+                });
+            }
+            let text = lf(submission.texts.get(&row.key)?);
+            if text.trim().is_empty() || text == lf(&row.text) {
                 return None;
             }
             // Blank lines are dropped: TagLib cannot write an empty value.
@@ -265,7 +304,12 @@ fn edits<'a>(rows: &'a [Row], texts: &HashMap<String, String>) -> Vec<Edit<'a>> 
                     .map(str::to_owned)
                     .collect()
             };
-            Some(Edit { row, text, values })
+            Some(Edit {
+                row,
+                text,
+                removed: false,
+                values,
+            })
         })
         .collect()
 }
@@ -423,6 +467,8 @@ struct PreviewPage {
     files: Vec<OnDisk>,
     /// Each changed input's key and text, sent again with the write.
     texts: Vec<(String, String)>,
+    /// The keys to remove, sent again with the write.
+    removed: Vec<String>,
     groups: Vec<ChangeGroup>,
     /// How many files the write changes.
     changed: usize,
@@ -522,7 +568,7 @@ fn changed_since(paths: Vec<String>) -> Response {
 /// edit keeps them all.
 fn removes_needed(edits: &[Edit]) -> Option<Response> {
     let labels: Vec<&str> = (edits.iter())
-        .filter(|edit| edit.row.locked && edit.values.is_empty())
+        .filter(|edit| edit.row.locked && edit.removed)
         .map(|edit| edit.row.label.as_str())
         .collect();
     (!labels.is_empty()).then(|| {
@@ -548,14 +594,17 @@ pub async fn preview(
             Err(response) => return Ok(response),
         };
         let rows = rows(&tracks);
-        let edits = edits(&rows, &submission.texts);
+        let edits = edits(&rows, &submission);
         if let Some(refusal) = removes_needed(&edits) {
             return Ok(refusal);
         }
         let plans = plan(&tracks, &edits);
-        let texts = (edits.iter())
+        let (removals, changes): (Vec<&Edit>, Vec<&Edit>) =
+            edits.iter().partition(|edit| edit.removed);
+        let texts = (changes.iter())
             .map(|edit| (edit.row.key.clone(), edit.text.clone()))
             .collect();
+        let removed = removals.iter().map(|edit| edit.row.key.clone()).collect();
         let groups = group_changes(
             plans
                 .iter()
@@ -564,6 +613,7 @@ pub async fn preview(
         Ok(page(PreviewPage {
             files: submission.files,
             texts,
+            removed,
             groups,
             changed: plans.len(),
         }))
@@ -592,7 +642,7 @@ pub async fn write(
         }
 
         let rows = rows(&tracks);
-        let edits = edits(&rows, &submission.texts);
+        let edits = edits(&rows, &submission);
         if let Some(refusal) = removes_needed(&edits) {
             return Ok(refusal);
         }
@@ -817,10 +867,16 @@ mod tests {
         }
     }
 
-    fn texts(pairs: &[(&str, &str)]) -> HashMap<String, String> {
-        (pairs.iter())
-            .map(|(key, text)| ((*key).to_owned(), (*text).to_owned()))
-            .collect()
+    /// A submission of `pairs` (key, box text) with the bins of `removed`
+    /// ticked.
+    fn submitted(pairs: &[(&str, &str)], removed: &[&str]) -> Submission {
+        Submission {
+            files: Vec::new(),
+            texts: (pairs.iter())
+                .map(|(key, text)| ((*key).to_owned(), (*text).to_owned()))
+                .collect(),
+            removed: removed.iter().map(|key| (*key).to_owned()).collect(),
+        }
     }
 
     /// Each plan as "path KEY: old -> new" lines, values joined by " / ".
@@ -870,17 +926,24 @@ mod tests {
         };
         // A ticked box removes its key, whatever its text says.
         let submission = form(&[("tag:COMMENT", "Rip"), ("remove", "COMMENT")]);
-        let comment = edits(&rows, &submission.texts);
+        let comment = edits(&rows, &submission);
         assert!(
             matches!(&comment[..], [edit] if edit.row.key == "COMMENT" && edit.values.is_empty())
         );
         assert!(removes_needed(&comment).is_none());
-        // A needed field may change, but not go, by its box or by clearing it.
-        for pairs in [&[("remove", "ALBUMARTIST")][..], &[("tag:ALBUMARTIST", "")]] {
-            assert!(removes_needed(&edits(&rows, &form(pairs).texts)).is_some());
-        }
+        // A needed field may change, but not go.
+        let removed = form(&[("remove", "ALBUMARTIST")]);
+        assert!(removes_needed(&edits(&rows, &removed)).is_some());
         let renamed = form(&[("tag:ALBUMARTIST", "Igevohatu & Friends")]);
-        assert!(removes_needed(&edits(&rows, &renamed.texts)).is_none());
+        assert!(removes_needed(&edits(&rows, &renamed)).is_none());
+        // Clearing a box changes nothing: only the bin removes.
+        assert!(
+            edits(
+                &rows,
+                &form(&[("tag:COMMENT", ""), ("tag:ALBUMARTIST", " ")])
+            )
+            .is_empty()
+        );
     }
 
     #[test]
@@ -925,7 +988,47 @@ mod tests {
     }
 
     #[test]
-    fn rows_show_shared_values_and_mark_the_rest_multiple() {
+    fn hints_put_numbers_in_order_and_cut_long_values() {
+        let numbers = [
+            track("1.flac", &[("TRACKNUMBER", "10")]),
+            track("2.flac", &[("TRACKNUMBER", "2")]),
+            track("3.flac", &[("TRACKNUMBER", "1")]),
+            track("4.flac", &[]),
+        ];
+        let rows = rows(&numbers);
+        let hint = |key: &str| {
+            rows.iter()
+                .find(|row| row.key == key)
+                .and_then(|row| row.differs.clone())
+        };
+        assert_eq!(
+            hint("TRACKNUMBER").as_deref(),
+            Some("Different on each track, 4 values: 1, 2, 10, …")
+        );
+        let long = "x".repeat(40);
+        let tracks = [
+            track("1.flac", &[("ITUNSMPB", &long)]),
+            track("2.flac", &[]),
+        ];
+        let hint = rows_hint(&tracks, "ITUNSMPB");
+        assert_eq!(
+            hint,
+            format!(
+                "Different on each track, 2 values: none, {}…",
+                "x".repeat(30)
+            )
+        );
+    }
+
+    fn rows_hint(tracks: &[Track], key: &str) -> String {
+        (rows(tracks).into_iter())
+            .find(|row| row.key == key)
+            .and_then(|row| row.differs)
+            .expect("the tracks differ")
+    }
+
+    #[test]
+    fn rows_show_shared_values_and_hint_at_the_rest() {
         let tracks = [
             track(
                 "1.flac",
@@ -939,13 +1042,15 @@ mod tests {
         let rows = rows(&tracks);
         let text = |key: &str| {
             let row = rows.iter().find(|row| row.key == key).expect("row exists");
-            (row.text.as_str(), row.empty)
+            (row.text.as_str(), row.empty, row.differs.as_deref())
         };
         // BAND is read as the album artist, so both tracks agree.
-        assert_eq!(text("ALBUMARTIST"), ("Igevohatu", false));
-        assert_eq!(text("TITLE"), (MULTIPLE, false));
-        assert_eq!(text("ENCODER"), (MULTIPLE, false));
-        assert_eq!(text("GENRE"), ("", true));
+        assert_eq!(text("ALBUMARTIST"), ("Igevohatu", false, None));
+        let titles = "Different on each track, 2 values: Libeb, Zesafe";
+        assert_eq!(text("TITLE"), ("", false, Some(titles)));
+        let encoders = "Different on each track, 2 values: none, x";
+        assert_eq!(text("ENCODER"), ("", false, Some(encoders)));
+        assert_eq!(text("GENRE"), ("", true, None));
         assert!(
             rows.iter().all(|row| row.key != "BAND"),
             "aliases have no row"
@@ -974,14 +1079,17 @@ mod tests {
             ),
         ];
         let rows = rows(&tracks);
-        let submitted = texts(&[
-            ("ALBUMARTIST", "Igevohatu"),
-            ("TITLE", MULTIPLE),
-            ("DATE", "1997\r\n\r\n1997-05-21"),
-            ("LYRICS", "Line one\r\nLine two"),
-            ("ENCODER", ""),
-            ("GENRE", ""),
-        ]);
+        let submitted = submitted(
+            &[
+                ("ALBUMARTIST", "Igevohatu"),
+                ("TITLE", ""),
+                ("DATE", "1997\r\n\r\n1997-05-21"),
+                ("LYRICS", "Line one\r\nLine two"),
+                ("ENCODER", "x"),
+                ("GENRE", ""),
+            ],
+            &["ENCODER"],
+        );
         let edits = edits(&rows, &submitted);
         assert_eq!(
             changes(&plan(&tracks, &edits)),
@@ -1002,7 +1110,7 @@ mod tests {
         // The browser shows the CR as a line break and sends it back as CRLF.
         let tracks = [track("1.flac", &[("DATE", "2017\r2017")])];
         let rows = rows(&tracks);
-        assert!(edits(&rows, &texts(&[("DATE", "2017\r\n2017")])).is_empty());
+        assert!(edits(&rows, &submitted(&[("DATE", "2017\r\n2017")], &[])).is_empty());
     }
 
     // ==========================================================================
@@ -1053,7 +1161,7 @@ mod tests {
         let (status, body) =
             request(&state, "GET", &format!("/edit?{}", query.join("&")), "").await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert!(body.contains("&#60;multiple&#62;</textarea>"), "{body}");
+        assert!(body.contains("Different on each track, 2 values"), "{body}");
         assert!(body.contains("\nYB Kulapeni</textarea>"), "{body}");
 
         // The preview lists the change in both files and writes nothing.
@@ -1061,7 +1169,7 @@ mod tests {
             .map(|file| format!("file={}", encode(file)))
             .collect();
         form.push(format!("tag:ALBUM={}", encode("YB Kulapeni (Remastered)")));
-        form.push(format!("tag:TITLE={}", encode(MULTIPLE)));
+        form.push("tag:TITLE=".to_owned());
         let form = form.join("&");
         let (status, body) = request(&state, "POST", "/edit/preview", &form).await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -1073,6 +1181,17 @@ mod tests {
         assert!(body.contains("All 2 tracks"), "{body}");
         assert!(body.contains("Write 2 files"), "{body}");
         assert_eq!(album_of(&paths[0]), ["YB Kulapeni"]);
+        // A ticked bin shows as a removal, and its write form removes the key.
+        let removing = format!("{form}&remove=ITUNSMPB");
+        let (_, body) = request(&state, "POST", "/edit/preview", &removing).await;
+        assert!(
+            body.contains(r#"<span class="chip removed">Removed</span>"#),
+            "{body}"
+        );
+        assert!(
+            body.contains(r#"<input type="hidden" name="remove" value="ITUNSMPB">"#),
+            "{body}"
+        );
 
         // The write changes both files, the journal and the index.
         let (status, body) = request(&state, "POST", "/edit/write", &form).await;
