@@ -1071,6 +1071,102 @@ tr.disc:has(> .check > :checked) td {
   }
 }
 
+/* A change shown before and after: the old value struck through on grey,
+   the new one on orange. Values keep their line breaks. */
+.actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.change-key {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.change-key code {
+  background: none;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.chip.removed {
+  background: var(--err-soft);
+  color: var(--err);
+}
+
+.chip.changed,
+.chip.added {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.before-after {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  padding: 16px 18px;
+}
+
+.before-after p {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.old,
+.new {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 3px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.old {
+  background: #e6e6ea;
+  color: #3f3f46;
+  text-decoration: line-through;
+  text-decoration-color: #71717a;
+}
+
+.new {
+  background: #ffd8bd;
+  color: #7c2d12;
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.panel > details {
+  margin: 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.panel > details > summary {
+  padding: 10px 18px;
+  font-size: 14px;
+}
+
+.paths {
+  margin: 0;
+  padding: 0 18px 14px;
+  list-style: none;
+  font-family: var(--mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.paths li {
+  padding: 2px 0;
+}
+
 /* Values before and after a write keep their line breaks. */
 .diff td {
   white-space: pre-line;

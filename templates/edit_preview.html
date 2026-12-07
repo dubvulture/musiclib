@@ -4,35 +4,77 @@
 {% block library %} aria-current="page"{% endblock %}
 
 {% block content %}
-<h1>Preview</h1>
+<div class="page-head">
+  <hgroup>
+    <h1>Preview</h1>
+    {% if groups.is_empty() %}
+    <p>Nothing to change: every track already has these values.</p>
+    {% else %}
+    <p>
+      {{ groups.len() }} change{{ groups.len()|pluralize }} to {{ changed }} file{{ changed|pluralize }}.
+      History can undo them.
+    </p>
+    {% endif %}
+  </hgroup>
+  <div class="actions">
+    <button type="button" class="quiet" onclick="history.back()">
+      {% include "icons/back.html" %}
+      Back to the editor
+    </button>
+    {% if !groups.is_empty() %}
+    <button type="submit" form="write">Write {{ changed }} file{{ changed|pluralize }}</button>
+    {% endif %}
+  </div>
+</div>
 
-{% if plans.is_empty() %}
-<p>Nothing to change: every track already has these values.</p>
-{% else %}
-<p>{{ plans.len() }} file{{ plans.len()|pluralize }} will change. Every change can be undone from the history.</p>
-
-{% for plan in plans %}
-<h2 class="path">{{ plan.path }}</h2>
-<table class="diff">
-  <thead><tr><th>Key</th><th>Now</th><th>After</th></tr></thead>
-  <tbody>
-    {% for change in plan.changes %}
-    <tr><td>{{ change.key }}</td><td>{{ change.old_text() }}</td><td>{{ change.new_text() }}</td></tr>
-    {% endfor %}
-  </tbody>
-</table>
+{# One panel per change: a key and its new values, with every track that
+   gets them. Tracks that had different values show each one's. #}
+{% for group in groups %}
+<section class="panel">
+  <header>
+    <div class="change-key"><code>{{ group.key }}</code> <span class="chip {{ group.kind()|lower }}">{{ group.kind() }}</span></div>
+    <p>
+      {% if group.tracks.len() == files.len() %}All {{ files.len() }} track{{ files.len()|pluralize }}
+      {%- else %}{{ group.tracks.len() }} of {{ files.len() }} tracks{% endif %}
+    </p>
+  </header>
+  <div class="before-after">
+    <div>
+      <p>Now</p>
+      {% if let Some(old) = group.old_text() %}
+      <span class="old">{{ old }}</span>
+      {% else %}
+      <span class="muted">{{ group.tracks.len() }} different values</span>
+      {% endif %}
+    </div>
+    <div>
+      <p>After</p>
+      {% if group.new.is_empty() %}
+      <span class="muted">No {{ group.key }}</span>
+      {% else %}
+      <span class="new">{{ group.new_text() }}</span>
+      {% endif %}
+    </div>
+  </div>
+  <details>
+    <summary>The track{{ group.tracks.len()|pluralize }}{% if group.old_text().is_none() %} and their values{% endif %}</summary>
+    <ul class="paths">
+      {% for (path, old) in group.tracks %}
+      <li>{{ path }}{% if group.old_text().is_none() %} <span class="old">{{ old.join("; ") }}</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </details>
+</section>
 {% endfor %}
 
-<form method="post" action="/edit/write">
+{% if !groups.is_empty() %}
+<form method="post" action="/edit/write" id="write">
   {% for file in files %}
   <input type="hidden" name="file" value="{{ file.size }} {{ file.mtime }} {{ file.path }}">
   {% endfor %}
   {% for (key, text) in texts %}
   <input type="hidden" name="tag:{{ key }}" value="{{ text }}">
   {% endfor %}
-  <button type="submit">Write {{ plans.len() }} file{{ plans.len()|pluralize }}</button>
 </form>
 {% endif %}
-
-<p><button type="button" class="quiet" onclick="history.back()">Back to the editor</button></p>
 {% endblock %}

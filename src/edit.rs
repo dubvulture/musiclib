@@ -294,6 +294,59 @@ fn shown(values: &[String]) -> String {
     }
 }
 
+/// Tracks that get the same values under one key: how a preview shows an
+/// edit of many tracks, as one change rather than one per file.
+pub(crate) struct ChangeGroup {
+    pub key: String,
+    pub new: Vec<String>,
+    /// Each track's path and the values it had.
+    pub tracks: Vec<(String, Vec<String>)>,
+}
+
+impl ChangeGroup {
+    pub fn kind(&self) -> &'static str {
+        if self.new.is_empty() {
+            "Removed"
+        } else if self.tracks.iter().all(|(_, old)| old.is_empty()) {
+            "Added"
+        } else {
+            "Changed"
+        }
+    }
+
+    /// The values the tracks had, when they all had the same.
+    pub fn old_text(&self) -> Option<String> {
+        let first = &self.tracks.first()?.1;
+        (self.tracks.iter())
+            .all(|(_, old)| old == first)
+            .then(|| shown(first))
+    }
+
+    pub fn new_text(&self) -> String {
+        shown(&self.new)
+    }
+}
+
+/// `changes`, (path, change) in file order, grouped by key and new values,
+/// in the order each group first appears.
+pub(crate) fn group_changes<'a>(
+    changes: impl IntoIterator<Item = (&'a str, &'a KeyChange)>,
+) -> Vec<ChangeGroup> {
+    let mut groups: Vec<ChangeGroup> = Vec::new();
+    for (path, change) in changes {
+        let track = (path.to_owned(), change.old.clone());
+        match (groups.iter_mut()).find(|group| group.key == change.key && group.new == change.new) {
+            Some(group) => group.tracks.push(track),
+            None => groups.push(ChangeGroup {
+                key: change.key.clone(),
+                new: change.new.clone(),
+                tracks: vec![track],
+            }),
+        }
+    }
+    groups
+}
+
 /// One file's part of an edit.
 struct FilePlan {
     path: String,
@@ -356,7 +409,9 @@ struct PreviewPage {
     files: Vec<OnDisk>,
     /// Each changed input's key and text, sent again with the write.
     texts: Vec<(String, String)>,
-    plans: Vec<FilePlan>,
+    groups: Vec<ChangeGroup>,
+    /// How many files the write changes.
+    changed: usize,
 }
 
 fn bad_form() -> Response {
@@ -487,10 +542,16 @@ pub async fn preview(
         let texts = (edits.iter())
             .map(|edit| (edit.row.key.clone(), edit.text.clone()))
             .collect();
+        let groups = group_changes(
+            plans
+                .iter()
+                .flat_map(|plan| (plan.changes.iter()).map(|change| (plan.path.as_str(), change))),
+        );
         Ok(page(PreviewPage {
             files: submission.files,
             texts,
-            plans,
+            groups,
+            changed: plans.len(),
         }))
     })
     .await?;
@@ -809,6 +870,47 @@ mod tests {
     }
 
     #[test]
+    fn changes_group_by_key_and_new_values() {
+        let change = |key: &str, old: &[&str], new: &[&str]| KeyChange {
+            key: key.to_owned(),
+            old: old.iter().map(|v| v.to_string()).collect(),
+            new: new.iter().map(|v| v.to_string()).collect(),
+        };
+        let changes = [
+            (
+                "1.flac",
+                change("GENRE", &["Eurodance"], &["Electronic", "Ambient"]),
+            ),
+            ("1.flac", change("ITUNSMPB", &["a"], &[])),
+            (
+                "2.flac",
+                change("GENRE", &["Eurodance"], &["Electronic", "Ambient"]),
+            ),
+            ("2.flac", change("ITUNSMPB", &["b"], &[])),
+            ("2.flac", change("LABEL", &[], &["Warp"])),
+        ];
+        let groups = group_changes(changes.iter().map(|(path, change)| (*path, change)));
+        let summary: Vec<_> = (groups.iter())
+            .map(|group| {
+                (
+                    group.key.as_str(),
+                    group.kind(),
+                    group.tracks.len(),
+                    group.old_text(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("GENRE", "Changed", 2, Some("Eurodance".to_owned())),
+                ("ITUNSMPB", "Removed", 2, None),
+                ("LABEL", "Added", 1, Some("(none)".to_owned())),
+            ]
+        );
+    }
+
+    #[test]
     fn rows_show_shared_values_and_mark_the_rest_multiple() {
         let tracks = [
             track(
@@ -951,9 +1053,10 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(
             body.matches("YB Kulapeni (Remastered)").count(),
-            3,
-            "two rows and the form: {body}"
+            2,
+            "one change for both files, and the form: {body}"
         );
+        assert!(body.contains("All 2 tracks"), "{body}");
         assert!(body.contains("Write 2 files"), "{body}");
         assert_eq!(album_of(&paths[0]), ["YB Kulapeni"]);
 
