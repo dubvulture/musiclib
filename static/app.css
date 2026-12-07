@@ -1383,6 +1383,11 @@ button.small {
   flex: none;
 }
 
+.tick-all {
+  margin: 0;
+  font-size: 14px;
+}
+
 .orphans label {
   margin: 0;
   font: inherit;

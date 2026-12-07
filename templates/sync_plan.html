@@ -98,6 +98,8 @@
           folder. They are kept unless ticked; ticked ones are deleted.
         </p>
       </div>
+      {# Needs the script below, so it starts hidden. #}
+      <label class="tick-all" hidden><input type="checkbox" id="tick-orphans"> Tick all</label>
     </header>
     <ul class="paths orphans">
       {% for orphan in plan.orphans %}
@@ -107,4 +109,24 @@
   </section>
   {% endif %}
 </form>
+
+{% if !plan.orphans.is_empty() %}
+<script>
+  // Tick all ticks or unticks every orphan, and shows when only some are.
+  {
+    const all = document.getElementById("tick-orphans");
+    const boxes = [...document.querySelectorAll('input[name="delete"]')];
+    const reflect = () => {
+      const ticked = boxes.filter((box) => box.checked).length;
+      all.checked = ticked === boxes.length;
+      all.indeterminate = ticked > 0 && ticked < boxes.length;
+    };
+    all.addEventListener("change", () => {
+      boxes.forEach((box) => { box.checked = all.checked; });
+    });
+    boxes.forEach((box) => box.addEventListener("change", reflect));
+    all.parentElement.hidden = false;
+  }
+</script>
+{% endif %}
 {% endblock %}
