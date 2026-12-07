@@ -11,7 +11,7 @@
 //! manifest edited by hand to other settings keeps them until a preset is
 //! chosen. TODO: a page to add and edit presets.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
@@ -24,7 +24,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use serde::{Deserialize, Serialize};
 
 use crate::mirror::Profile;
-use crate::{AppError, AppState, Notice, page};
+use crate::{AppError, AppState, Notice, count, db, page, sync};
 
 /// The manifest's file name, in each target's folder.
 pub const MANIFEST: &str = ".musiclib.toml";
@@ -228,6 +228,8 @@ struct TargetsPage {
     /// Why the mirrors folder could not be listed, if it could not.
     error: Option<String>,
     folders: Vec<Folder>,
+    /// Each target's status, by folder.
+    statuses: HashMap<String, Status>,
     presets: &'static [Preset],
 }
 
@@ -243,6 +245,13 @@ impl TargetsPage {
             .count()
     }
 
+    /// Whether the target in `folder` needs no sync.
+    fn in_sync(&self, folder: &str) -> bool {
+        self.statuses
+            .get(folder)
+            .is_some_and(|status| status.in_sync)
+    }
+
     /// The preset `profile` is, if any.
     fn preset_of(&self, profile: &Profile) -> Option<&'static str> {
         PRESETS
@@ -252,17 +261,79 @@ impl TargetsPage {
     }
 }
 
+/// What a sync of a target would do now, as its page shows it.
+struct Status {
+    in_sync: bool,
+    text: String,
+}
+
+/// The status of the target in `target`, from the plan its sync would run.
+///
+/// shortcut: plans every target on each visit, reading its whole folder;
+/// keep the last plan per target if the page gets slow on the NAS.
+fn status(db: &db::Db, library: &Path, target: &Path, profile: &Profile) -> Status {
+    let plan = match sync::plan(db, library, target, profile) {
+        Ok(plan) => plan,
+        Err(error) => {
+            return Status {
+                in_sync: false,
+                text: format!("Status unknown: {error:#}"),
+            };
+        }
+    };
+    if plan.is_done() && plan.orphans.is_empty() {
+        return Status {
+            in_sync: true,
+            text: format!("In sync · {}", count(plan.in_sync, "file")),
+        };
+    }
+    let parts: Vec<String> = [
+        (plan.encode.len(), "to encode"),
+        (plan.retag.len(), "to retag"),
+        (plan.moves.len(), "to move"),
+        (plan.covers.len(), "folder.jpg to copy"),
+        (plan.leftovers.len(), "left by an interrupted sync"),
+        (plan.orphans.len(), "with no FLAC"),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, what)| format!("{n} {what}"))
+    .collect();
+    Status {
+        in_sync: false,
+        text: parts.join(", "),
+    }
+}
+
 pub async fn view(State(state): State<AppState>) -> Result<Response, AppError> {
-    let mirrors = state.mirrors_dir.clone();
-    let listed = tokio::task::spawn_blocking(move || discover(&mirrors)).await?;
-    let (folders, error) = match listed {
-        Ok(folders) => (folders, None),
-        Err(error) => (Vec::new(), Some(format!("{error:#}"))),
+    let (db, library, mirrors) = (
+        state.db.clone(),
+        state.library_dir.clone(),
+        state.mirrors_dir.clone(),
+    );
+    let listed = tokio::task::spawn_blocking(move || {
+        let folders = discover(&mirrors)?;
+        let statuses = (folders.iter())
+            .filter_map(|entry| match entry {
+                Folder::Target { folder, manifest } => {
+                    let status = status(&db, &library, &mirrors.join(folder), &manifest.profile);
+                    Some((folder.clone(), status))
+                }
+                _ => None,
+            })
+            .collect();
+        anyhow::Ok((folders, statuses))
+    })
+    .await?;
+    let (folders, statuses, error) = match listed {
+        Ok((folders, statuses)) => (folders, statuses, None),
+        Err(error) => (Vec::new(), HashMap::new(), Some(format!("{error:#}"))),
     };
     Ok(page(TargetsPage {
         mirrors: state.mirrors_dir.display().to_string(),
         error,
         folders,
+        statuses,
         presets: PRESETS,
     }))
 }

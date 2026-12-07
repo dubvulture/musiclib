@@ -1216,6 +1216,22 @@ button.small {
 
 /* Mirrors: a mirror's settings form, its fields side by side; the new
    mirror form in two columns. */
+.mirror-sync {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.panel > header h2 + p {
+  margin-top: 4px;
+}
+
+.chip.ok {
+  background: #e5f3eb;
+  color: #1d6b45;
+}
+
 .mirror-form,
 .new-mirror {
   display: grid;

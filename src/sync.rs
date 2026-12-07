@@ -935,6 +935,8 @@ mod tests {
         let (status, page) = request(&state, "GET", "/targets/sync?folder=aac", "").await;
         assert_eq!(status, StatusCode::OK);
         assert!(page.contains("4 to encode"), "{page}");
+        let (_, page) = request(&state, "GET", "/targets", "").await;
+        assert!(page.contains(r#"<span class="chip">4 to encode"#), "{page}");
 
         let (status, _) = request(&state, "POST", "/targets/sync", "folder=aac").await;
         assert_eq!(status, StatusCode::SEE_OTHER);
@@ -950,5 +952,7 @@ mod tests {
         );
         let (_, page) = request(&state, "GET", "/targets/sync?folder=aac", "").await;
         assert!(page.contains("the mirror is in sync"), "{page}");
+        let (_, page) = request(&state, "GET", "/targets", "").await;
+        assert!(page.contains("In sync · 4 files"), "{page}");
     }
 }

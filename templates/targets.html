@@ -31,10 +31,16 @@
         {%- if !manifest.history.is_empty() %}, {{ manifest.history.len() }} earlier setting{{ manifest.history.len()|pluralize }} still used by some files{% endif %}
       </p>
     </div>
-    <a href="/targets/sync?folder={{ folder|urlencode }}" role="button">
-      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.3L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4.3L20 15M20 20v-5h-5"/></svg>
-      Sync…
-    </a>
+    {# The status beside Sync, which stands out only when a sync has work. #}
+    <div class="mirror-sync">
+      {% if let Some(status) = statuses.get(folder.as_str()) %}
+      <span class="chip{% if status.in_sync %} ok{% endif %}">{{ status.text }}</span>
+      {% endif %}
+      <a href="/targets/sync?folder={{ folder|urlencode }}" role="button"{% if self.in_sync(folder) %} class="quiet"{% endif %}>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.3L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4.3L20 15M20 20v-5h-5"/></svg>
+        Sync…
+      </a>
+    </div>
   </header>
   <form method="post" action="/targets/save" class="mirror-form">
     <input type="hidden" name="folder" value="{{ folder }}">
