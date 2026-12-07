@@ -20,10 +20,11 @@ use std::path::Path;
 use anyhow::Context;
 use askama::Template;
 use axum::Form;
-use axum::extract::State;
-use axum::http::StatusCode;
-use axum::response::Response;
+use axum::extract::{Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use rusqlite::{Connection, params};
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use taglib::NewPicture;
 
@@ -44,6 +45,13 @@ struct NewCover {
     /// Where the image comes from, for the preview.
     source: String,
     image: Vec<u8>,
+}
+
+impl NewCover {
+    /// The folder it goes in, for its thumbnail.
+    fn folder(&self) -> &str {
+        parent(&self.path)
+    }
 }
 
 /// What fixing one album's covers takes.
@@ -135,6 +143,24 @@ fn embedded_cover(
     Ok(cover)
 }
 
+/// The image a `folder.jpg` in `folder` would get, and where it comes from:
+/// the art embedded in its tracks, else, for a disc folder, the album
+/// root's `folder.jpg`. `None` when there is neither.
+fn cover_for(
+    library: &Path,
+    folder: &str,
+    in_folder: &[&Track],
+) -> Result<Option<(String, Vec<u8>)>, String> {
+    if let Some(image) = embedded_cover(library, folder, in_folder)? {
+        return Ok(Some(("the art embedded in its tracks".to_owned(), image)));
+    }
+    let root_cover = join(parent(folder), "folder.jpg");
+    let from_root = (browse::is_disc_folder(name(folder)) && !parent(folder).is_empty())
+        .then(|| fs::read(library.join(&root_cover)).ok())
+        .flatten();
+    Ok(from_root.map(|image| (root_cover, image)))
+}
+
 /// The fixes of one album, or why it cannot be fixed yet. `Ok(None)` when it
 /// needs none, or has nothing to fix them with. `owners` maps each folder to
 /// the albums with tracks in it.
@@ -160,20 +186,9 @@ fn plan(
         if folder.is_empty() || library.join(&path).symlink_metadata().is_ok() {
             continue;
         }
-        let (source, image) = match embedded_cover(library, folder, in_folder)? {
-            Some(image) => ("the art embedded in its tracks".to_owned(), image),
-            None => {
-                let root_cover = join(parent(folder), "folder.jpg");
-                let from_root = (browse::is_disc_folder(name(folder))
-                    && !parent(folder).is_empty())
-                .then(|| fs::read(library.join(&root_cover)).ok())
-                .flatten();
-                match from_root {
-                    Some(image) => (root_cover, image),
-                    // Nothing to copy: left for the user.
-                    None => continue,
-                }
-            }
+        // Nothing to copy: left for the user.
+        let Some((source, image)) = cover_for(library, folder, in_folder)? else {
+            continue;
         };
         // Another album's cover may belong there just as well.
         if owners.get(folder).is_some_and(|albums| albums.len() > 1) {
@@ -272,6 +287,40 @@ pub async fn preview(State(state): State<AppState>) -> Result<Response, AppError
         albums: plans.fixes,
         blocked: plans.blocked,
     }))
+}
+
+#[derive(Deserialize)]
+pub struct ImageQuery {
+    folder: String,
+}
+
+/// The image the preview's `folder` would get as its `folder.jpg`, for the
+/// thumbnail beside it. Only a folder the index holds tracks in is read.
+pub async fn image(
+    State(state): State<AppState>,
+    Query(query): Query<ImageQuery>,
+) -> Result<Response, AppError> {
+    let (db, library) = (state.db.clone(), state.library_dir.clone());
+    let found = tokio::task::spawn_blocking(move || {
+        let tracks = tracks(&db::lock(&db))?;
+        let in_folder: Vec<&Track> = (tracks.iter())
+            .filter(|track| parent(&track.file.path) == query.folder)
+            .collect();
+        if in_folder.is_empty() || query.folder.is_empty() {
+            return anyhow::Ok(None);
+        }
+        // A folder whose cover cannot be planned shows no thumbnail; the
+        // preview says why.
+        Ok(cover_for(&library, &query.folder, &in_folder)
+            .ok()
+            .flatten())
+    })
+    .await
+    .context("join the image thread")??;
+    Ok(match found {
+        Some((_, image)) => ([(header::CONTENT_TYPE, "image/jpeg")], image).into_response(),
+        None => (StatusCode::NOT_FOUND, "Not found").into_response(),
+    })
 }
 
 // ==============================================================================
@@ -580,9 +629,14 @@ pub(crate) fn undo(
 mod tests {
     use std::path::PathBuf;
 
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+
     use super::*;
     use crate::test_support::{
-        PASSWORD, SECRET, copy_tree, empty_index, request, run_form, scratch, tree,
+        PASSWORD, SECRET, copy_tree, empty_index, login_cookie, request, run_form, scratch, send,
+        tree,
     };
 
     /// Each track's path and pictures, as (metadata, bytes).
@@ -642,6 +696,24 @@ mod tests {
         ] {
             assert!(page.contains(line), "{line}: {page}");
         }
+        let thumb = "/covers/image?folder=Ebehi%20Hoho/2018%20-%20Ogeb%20Efo%20Ropije";
+        assert!(page.contains(&format!(r#"src="{thumb}""#)), "{page}");
+        // The thumbnail is the image the run writes; a folder the index does
+        // not hold gets none.
+        let get = |uri: &str| {
+            Request::get(uri)
+                .header(header::COOKIE, login_cookie(&state))
+                .body(Body::empty())
+                .expect("request is well-formed")
+        };
+        let response = send(&state, get(thumb)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let image = (response.into_body().collect().await)
+            .expect("body is in memory")
+            .to_bytes();
+        assert_eq!(&image[..], art_before[1].1[0].1, "the embedded front cover");
+        let response = send(&state, get("/covers/image?folder=..%2Fetc")).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
         let form = run_form(&page);
 
         let (status, body) = request(&state, "POST", "/covers/run", &form).await;

@@ -111,6 +111,7 @@ pub fn app(state: AppState) -> Router {
         .route("/moves/run", post(moves::run))
         .route("/covers", get(covers::preview))
         .route("/covers/run", post(covers::run))
+        .route("/covers/image", get(covers::image))
         .route("/history", get(journal::history))
         .route("/history/{id}/undo", post(journal::undo))
         .route("/targets", get(targets::view))

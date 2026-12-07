@@ -1613,6 +1613,19 @@ button.small {
   padding: 6px 0 0;
 }
 
+/* The image a folder.jpg will hold, beside its line. */
+.fixes > li:has(> .cover-thumb) {
+  grid-template-columns: 72px minmax(0, 1fr);
+}
+
+.cover-thumb {
+  width: 72px;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--line-soft);
+}
+
 .fix-icon {
   display: grid;
   place-items: center;
