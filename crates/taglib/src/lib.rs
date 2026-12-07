@@ -151,7 +151,8 @@ pub fn add_pictures(path: &Path, pictures: &[NewPicture]) -> Result<(), cxx::Exc
 }
 
 /// Removes every embedded picture from a FLAC file, in PICTURE blocks or in
-/// the comments. A file without pictures is left untouched.
+/// the comments, with the `COVERARTMIME` comment that describes a
+/// `COVERART` one. A file without pictures is left untouched.
 ///
 /// # Errors
 ///

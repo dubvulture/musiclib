@@ -157,3 +157,53 @@ fn unreadable_files_are_errors() {
         assert!(remove_pictures(path).is_err(), "{}", path.display());
     }
 }
+
+#[test]
+fn a_coverart_comment_reads_as_a_picture() {
+    // Old rippers stored the cover as base64 in a COVERART comment, with no
+    // PICTURE block. Built here from a clip and the first test cover, as no
+    // clip stores one.
+    let clip = &clips()[0];
+    let path = copy_clip("coverart", 0, clip);
+    remove_pictures(&path).expect("pictures are removable");
+    let cover = (clips().iter())
+        .map(|clip| testdata().join("flac").join(clip))
+        .find_map(|path| picture_data(&path, 0).ok())
+        .expect("test data has pictures");
+    let image = Path::new(env!("CARGO_TARGET_TMPDIR")).join("coverart/cover.jpg");
+    std::fs::write(&image, &cover).expect("temporary folder is writable");
+    let encoded = std::process::Command::new("base64")
+        .args(["-w0"])
+        .arg(&image)
+        .output()
+        .expect("base64 runs");
+    let tag = format!(
+        "COVERART={}",
+        String::from_utf8(encoded.stdout).expect("base64 is ASCII")
+    );
+    let status = std::process::Command::new("metaflac")
+        .arg(format!("--set-tag={tag}"))
+        .arg("--set-tag=COVERARTMIME=image/jpeg")
+        .arg(&path)
+        .status()
+        .expect("metaflac runs");
+    assert!(status.success());
+
+    let info = read_flac(&path).expect("copy is readable");
+    assert_eq!(info.pictures.len(), 1, "{:?}", info.pictures);
+    assert!(info.pictures[0].in_comment);
+    assert_eq!(picture_data(&path, 0).expect("picture is readable"), cover);
+
+    remove_pictures(&path).expect("pictures are removable");
+    assert!(
+        read_flac(&path)
+            .expect("copy is readable")
+            .pictures
+            .is_empty()
+    );
+    let left = fields(&path);
+    assert!(
+        !left.contains_key("COVERART") && !left.contains_key("COVERARTMIME"),
+        "{left:?}"
+    );
+}

@@ -388,6 +388,9 @@ void remove_pictures(rust::Slice<rust::u8 const> path)
     flac.file.removePictures();
     if (auto* comment = flac.file.xiphComment(); comment != nullptr) {
         comment->removeAllPictures();
+        // TagLib drops COVERART but not the MIME type old rippers stored
+        // beside it, which would describe a picture no longer there.
+        comment->removeFields("COVERARTMIME");
     }
     flac.save();
 }
