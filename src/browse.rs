@@ -183,7 +183,7 @@ pub async fn home(
         }));
     }
 
-    let pattern = like_pattern(&q);
+    let pattern = like_pattern(&db::fold(&q));
     let albums = db::run(&state.db, move |conn| {
         // shortcut: LIKE over the tags table is a full scan, fine for tens of
         // thousands of rows; switch to FTS5 if searching ever feels slow.
@@ -192,7 +192,7 @@ pub async fn home(
              WHERE a.id IN (
                  SELECT f2.album_id FROM files f2 JOIN tags t ON t.file_id = f2.id
                  WHERE upper(t.key) IN ('ARTIST', 'ALBUMARTIST', 'ALBUM', 'TITLE')
-                   AND t.value LIKE ?1 ESCAPE '\\')
+                   AND fold(t.value) LIKE ?1 ESCAPE '\\')
              GROUP BY a.id
              ORDER BY a.albumartist COLLATE NOCASE, a.year, a.album COLLATE NOCASE
              LIMIT 200"
@@ -518,6 +518,30 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert!(body.contains("YB Kulapeni"));
         assert!(!body.contains("Iteko ufu Nohavo"));
+    }
+
+    #[tokio::test]
+    async fn search_ignores_accents_and_case() {
+        let state = fixture_state();
+        state
+            .db
+            .lock()
+            .expect("fresh lock")
+            .execute_batch(
+                "UPDATE tags SET value = 'Émile Ovasekaf' WHERE file_id = 5 AND key = 'TITLE';
+                 UPDATE tags SET value = 'Björk' WHERE file_id = 1 AND key = 'TITLE';",
+            )
+            .expect("fixture matches the schema");
+        for (q, album) in [
+            ("émile", "Atuhefuh"),
+            ("%C3%89MILE", "Atuhefuh"),
+            ("emile", "Atuhefuh"),
+            ("bjork", "YB Kulapeni"),
+            ("BJÖRK", "YB Kulapeni"),
+        ] {
+            let (_, body) = request(&state, "GET", &format!("/?q={q}"), "").await;
+            assert!(body.contains(album), "{q}: {body}");
+        }
     }
 
     #[tokio::test]
