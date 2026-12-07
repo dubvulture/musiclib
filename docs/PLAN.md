@@ -267,7 +267,6 @@ Each step ends with its tests passing.
 - Removing a target from the targets page. Until then, deleting its `.musiclib.toml` stops syncing it, and the folder shows as unmanaged.
 - Clipping: loud masters can decode above full scale after AAC encoding. A small gain cut before encoding, or ReplayGain tags, would prevent it.
 - MusicBrainz lookup.
-- Alpine.js or a grid editor.
 
 **Out of scope:**
 - Playback.
