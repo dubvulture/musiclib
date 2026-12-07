@@ -242,6 +242,7 @@ Each step ends with its tests passing.
    - embedded art;
    - path ≠ layout.
 7. **Tag editor**, Mp3tag-style: multi-select, mixed values shown as `<multiple>`. Diff preview → write → undo. Writes name files (4.2).
+   - The fields the path layout reads (4.8) can be changed, not removed. Keys other formats leave, useless in FLAC (`ITUNSMPB`), start marked for removal.
 8. **Path enforcement:** rename plan → preview → run → undo. Runs name files (4.2). **Review stop.**
 9. **Targets:**
    - TagLib wrapper, MP4 part, and the canonical ⇄ MP4 atom mapping, tested on the transcoder's own `.m4a` output.
@@ -257,6 +258,7 @@ Each step ends with its tests passing.
      - Each library `folder.jpg` is copied with its modification time, so size and time tell a current copy.
      - Encodes run on `WORKERS` threads (default: cores − 1). Hidden files an interrupted run left are removed, and so are folders left empty.
 10. **Docker image + compose**, smoke-tested against `./testdata`. README. **Review stop.**
+11. **UI overhaul**, from mockups on a design canvas: a sidebar (a drawer on phones), one stylesheet, and pages reworked where they were hard to read: problems by kind, previews grouped by change, paths with the change marked, results as counts.
 
 **Later:**
 - Bulk cleanup rules (normalize key spelling variants, strip junk, fix totals).
