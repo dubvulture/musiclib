@@ -1,68 +1,523 @@
-/* Additions to Pico's classless build, which has no grid or card layouts. */
+/* The app's only stylesheet. It styles plain elements first, so a page
+   needs few classes, then the sidebar shell, then the pages' own parts.
+   Colours are variables so a dark theme can come later as one block. */
 
-/* All text 20% smaller than Pico's default. Pico sizes nearly everything in
-   rem, so scaling the root shrinks text and spacing together, and keeps
-   Pico's own scaling with the window width. */
+/* ==========================================================================
+   Fonts: Geist and Geist Mono, variable, served from static/fonts (SIL Open
+   Font License, see OFL.txt there). Never from a font service: the app runs
+   on a home network and makes no outside requests.
+   ========================================================================== */
+
+@font-face {
+  font-family: Geist;
+  src: url("fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 :root {
-  --font-scale: 0.8;
-  font-size: calc(var(--pico-font-size) * var(--font-scale));
+  --bg: #f2f2f3;
+  --surface: #fff;
+  --line: #d9d9de;
+  --line-soft: #ebebee;
+  --ink: #141517;
+  --muted: #5b5d66;
+  /* Orange marks actions and changes; the -ink shade is for text on light
+     grounds, white on --accent passes 4.5:1. */
+  --accent: #c2410c;
+  --accent-ink: #9a3412;
+  --accent-soft: #fff1e6;
+  --bar: #141517;
+  --bar-raised: #26272b;
+  --bar-line: #3a3b40;
+  --bar-ink: #f4f4f5;
+  --bar-muted: #a8a8b0;
+  --err: #b42318;
+  --err-soft: #fdecea;
+  --radius: 8px;
+  --sans: Geist, system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, monospace;
+  color-scheme: light;
 }
 
-/* The title in the menu links home but looks like a title. */
-.brand {
-  color: inherit;
+/* ==========================================================================
+   Plain elements
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.5 var(--sans);
+}
+
+h1,
+h2,
+h3 {
+  margin: 0 0 0.6em;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+h1 {
+  font-size: 32px;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  font-size: 19px;
+}
+
+h3 {
+  font-size: 16px;
+}
+
+p,
+ul,
+table,
+details,
+form,
+article {
+  margin: 0 0 1rem;
+}
+
+a {
+  color: var(--accent-ink);
+}
+
+small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  background: var(--line-soft);
+  border-radius: 4px;
+  padding: 1px 5px;
+  overflow-wrap: anywhere;
+}
+
+hgroup > p {
+  color: var(--muted);
+}
+
+/* A card: on the grey ground, white with a fine edge. */
+article {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 14px;
+}
+
+th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+}
+
+th,
+td {
+  padding: 9px 12px;
+  vertical-align: top;
+}
+
+td {
+  border-bottom: 1px solid var(--line-soft);
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+details[open] > summary {
+  margin-bottom: 0.5rem;
+}
+
+progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+/* Form controls. A label holds its control, which goes on its own line;
+   a checkbox stays beside its text. */
+label {
+  display: block;
+  margin-bottom: 1rem;
+  font-weight: 500;
+  font-size: 14px;
+}
+
+input:not([type="checkbox"], [type="radio"], [type="hidden"]),
+select,
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 12px;
+  border: 1px solid #c4c4cc;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: 16px/1.45 var(--sans);
+}
+
+[aria-invalid="true"] {
+  border-color: var(--err) !important;
+  box-shadow: 0 0 0 3px var(--err-soft);
+}
+
+input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0 6px 0 0;
+  vertical-align: middle;
+  accent-color: var(--accent);
+}
+
+/* Buttons: filled orange for the action a page is for; .quiet for the
+   others (see below). Links styled as buttons share the look. */
+button,
+[role="button"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: #fff;
+  font: 500 15px/1 var(--sans);
   text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-/* Pico gives submit buttons a bottom margin, and its rule removing it in the
-   menu loses on specificity, which lifts Log out above the title's line. */
-nav [type="submit"] {
-  margin-bottom: 0;
+button:hover,
+[role="button"]:hover {
+  background: var(--accent-ink);
+  border-color: var(--accent-ink);
 }
 
-/* The home page's search box, taking the free width, with Problems and Rescan
-   on its right. */
-.toolbar {
+:focus-visible {
+  outline: 3px solid #fdba74;
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   The shell: a dark sidebar beside the page. On a phone the sidebar hides
+   behind the menu button and opens as a drawer: it is a popover, which the
+   browser opens, closes and dismisses with no script.
+   ========================================================================== */
+
+.icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.brand {
   display: flex;
-  gap: 1rem;
-  align-items: start;
-}
-
-.toolbar > [role="search"],
-.toolbar > span {
-  flex: 1;
-}
-
-/* Secondary actions, such as Rescan or Undo: outline buttons sized to their
-   label. Pico makes submit buttons filled and full width, too heavy for
-   actions used now and then.
-   Hovering fills them, as Pico does for every button. The element in each
-   selector matches the specificity of Pico's button[type=submit]. */
-button.quiet,
-a.quiet {
-  --pico-background-color: transparent;
-  --pico-color: var(--pico-primary);
-  width: auto;
+  align-items: center;
+  gap: 10px;
+  color: var(--bar-ink);
+  font-weight: 600;
+  text-decoration: none;
   white-space: nowrap;
 }
 
-/* Cover sizes divide by --font-scale so smaller text leaves them unchanged. */
+/* A record in the label's orange. */
+.logo {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--bar) 0 2.5px, var(--accent) 3px 7px, #3a3b40 7.5px 8.5px, #202124 9px);
+}
+
+.side {
+  flex-direction: column;
+  gap: 2px;
+  padding: 18px 12px;
+  background: var(--bar);
+  color: var(--bar-ink);
+}
+
+.side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px 18px;
+}
+
+.side-head .bar-button {
+  width: auto;
+}
+
+.side [role="search"] {
+  margin: 0 0 14px;
+}
+
+.side input[type="search"] {
+  margin: 0;
+  border-color: var(--bar-line);
+  background: var(--bar-raised);
+  color: var(--bar-ink);
+  font-size: 15px;
+}
+
+.side input[type="search"]::placeholder {
+  color: var(--bar-muted);
+}
+
+.side nav {
+  display: grid;
+  gap: 2px;
+}
+
+.side nav a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  color: var(--bar-muted);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.side nav a:hover {
+  color: var(--bar-ink);
+}
+
+.side nav a[aria-current="page"] {
+  background: var(--bar-raised);
+  color: var(--bar-ink);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.side-foot {
+  margin-top: auto;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--bar-line);
+  display: grid;
+  gap: 8px;
+}
+
+.side-foot form {
+  margin: 0;
+}
+
+/* Buttons on the dark bar: outlined, light text. */
+.bar-button,
+.bar-button:hover {
+  width: 100%;
+  justify-content: flex-start;
+  border-color: var(--bar-line);
+  background: transparent;
+  color: var(--bar-ink);
+  font-size: 14px;
+}
+
+.bar-button:hover {
+  background: var(--bar-raised);
+}
+
+/* The account menu, which holds Log out: a small popover over the
+   sidebar's foot. */
+.account-menu {
+  inset: auto auto 64px 12px;
+  margin: 0;
+  width: 226px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgb(20 21 23 / 0.16);
+}
+
+.account-menu form {
+  margin: 0;
+}
+
+.account-menu button {
+  width: 100%;
+  justify-content: flex-start;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-weight: 400;
+}
+
+.account-menu button:hover {
+  background: var(--line-soft);
+}
+
+.phone-bar {
+  display: none;
+}
+
+main {
+  flex: 1;
+  min-width: 0;
+  max-width: 1240px;
+  padding: 28px 32px 56px;
+}
+
+/* No sidebar (the login page): the page alone, narrow and centred. */
+main:only-child {
+  max-width: 440px;
+  margin: 12vh auto 0;
+}
+
+@media (min-width: 701px) {
+  /* The ground's left strip is the sidebar's colour, so the dark column
+     runs the page's whole height while the sticky sidebar stays in view. */
+  body {
+    display: flex;
+    align-items: flex-start;
+    background: linear-gradient(to right, var(--bar) 250px, var(--bg) 250px);
+  }
+
+  body:has(> main:only-child) {
+    background: var(--bg);
+  }
+
+  /* Undo the popover's hiding and placement: here the sidebar is always
+     shown, and stays in view while the page scrolls. */
+  .side[popover] {
+    display: flex;
+    position: sticky;
+    inset: auto;
+    top: 0;
+    width: 250px;
+    height: 100vh;
+    height: 100dvh;
+    margin: 0;
+    border: 0;
+    overflow: auto;
+  }
+
+  .side .close {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .phone-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    background: var(--bar);
+  }
+
+  .phone-bar .bar-button {
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .side:popover-open {
+    display: flex;
+    inset: 0 auto 0 0;
+    width: min(300px, 85vw);
+    height: 100%;
+    margin: 0;
+    border: 0;
+  }
+
+  .side::backdrop {
+    background: rgb(20 21 23 / 0.4);
+  }
+
+  main {
+    padding: 20px 16px 40px;
+  }
+}
+
+/* ==========================================================================
+   Page parts, until each page gets its own look
+   ========================================================================== */
+
+/* Secondary actions, such as Undo or Sync…: outlined, sized to their label. */
+button.quiet,
+a.quiet {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+button.quiet:hover,
+a.quiet:hover {
+  border-color: #a9a9b2;
+  background: var(--surface);
+}
+
+/* A row of a line and its buttons, as on the history page. */
+.toolbar {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.toolbar form {
+  margin: 0;
+}
+
 .albums {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(calc(6.5rem / var(--font-scale)), 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 16px;
 }
 
 .album {
   display: flex;
   flex-direction: column;
-  font-size: 0.875em;
+  gap: 2px;
   color: inherit;
+  font-size: 14px;
   text-decoration: none;
 }
 
-.album small {
-  color: var(--pico-muted-color);
+.album strong {
+  font-weight: 500;
 }
 
 .album img,
@@ -70,29 +525,30 @@ a.quiet {
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
-  border-radius: var(--pico-border-radius);
-  margin-bottom: 0.5rem;
+  border-radius: 6px;
+  margin-bottom: 6px;
 }
 
 .no-cover {
   display: grid;
   place-items: center;
-  background: var(--pico-muted-border-color);
-  color: var(--pico-muted-color);
+  background: repeating-linear-gradient(135deg, #e4e4e8 0 8px, #ececef 8px 16px);
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .album-head {
   display: flex;
-  gap: 1.5rem;
+  gap: 24px;
   align-items: end;
-  margin-bottom: 2rem;
+  margin-bottom: 24px;
 }
 
 .album-head img {
-  width: calc(12rem / var(--font-scale));
+  width: 180px;
   aspect-ratio: 1;
   object-fit: cover;
-  border-radius: var(--pico-border-radius);
+  border-radius: var(--radius);
 }
 
 /* Artist cards, on the home page and the artist's own page. On the home
@@ -104,11 +560,6 @@ a.quiet {
   position: relative;
 }
 
-/* h2 on the home page, h1 on the artist's own page. */
-.artist > header :is(h1, h2) {
-  margin-bottom: 0;
-}
-
 .artist-link {
   color: inherit;
   text-decoration: none;
@@ -118,11 +569,11 @@ a.quiet {
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: var(--pico-border-radius);
+  border-radius: 12px;
 }
 
 .artist-link:focus-visible::after {
-  outline: var(--pico-outline-width) solid var(--pico-primary-focus);
+  outline: 3px solid #fdba74;
 }
 
 .artist .album {
@@ -138,6 +589,7 @@ a.quiet {
 }
 
 .tag-fields textarea {
+  margin: 0;
   resize: vertical;
 }
 
@@ -147,5 +599,7 @@ a.quiet {
 }
 
 h2.path {
-  font-size: 1rem;
+  font-size: 15px;
+  font-family: var(--mono);
+  font-weight: 500;
 }

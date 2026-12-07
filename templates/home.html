@@ -1,24 +1,15 @@
 {% extends "base.html" %}
 
 {% block title %}Library{% endblock %}
+{% block library %} aria-current="page"{% endblock %}
+
+{# The sidebar's search box is a plain GET form, so search also works
+   without JavaScript. Here, with htmx, typing re-requests this page and
+   swaps in only its #results section. #}
+{% block search_attrs %} value="{{ q }}" hx-get="/" hx-trigger="input changed delay:300ms, search"
+       hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true"{% endblock %}
 
 {% block content %}
-<div class="toolbar">
-  {# A plain GET form, so search also works without JavaScript. With htmx, typing
-     re-requests this page and swaps in only its #results section. #}
-  <form method="get" action="/" role="search">
-    <input type="search" name="q" value="{{ q }}" aria-label="Search"
-           placeholder="Search artists, albums, tracks"
-           hx-get="/" hx-trigger="input changed delay:300ms, search"
-           hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true">
-  </form>
-  <a href="/problems" role="button" class="quiet">Problems</a>
-  <a href="/history" role="button" class="quiet">History</a>
-  <a href="/targets" role="button" class="quiet">Mirrors</a>
-  {# Starts a scan and opens the scan page, which shows its progress. #}
-  <form method="post" action="/scan"><button type="submit" class="quiet">Rescan</button></form>
-</div>
-
 <section id="results">
 {% if q.is_empty() %}
   {% if sections.is_empty() %}

@@ -68,5 +68,6 @@ ADMIN_PASSWORD=… SECRET_KEY=… LIBRARY_DIR=~/Music/flac \
 
 ## License
 
-MIT: see [LICENSE](LICENSE). To contribute, see
+MIT: see [LICENSE](LICENSE). The Geist fonts in `static/fonts` are under
+the SIL Open Font License. To contribute, see
 [CONTRIBUTING.md](CONTRIBUTING.md).

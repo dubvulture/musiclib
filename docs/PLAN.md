@@ -40,8 +40,8 @@ Constraints for now:
 | Tags | TagLib 2 (C++) via our own `cxx` bridge (3.1). |
 | DB | SQLite via `rusqlite` (bundled), WAL. |
 | Templates | `askama`. |
-| Interactivity | `htmx` 4, vendored. No Node. |
-| Styling | Pico.css 2 classless build, vendored. |
+| Interactivity | `htmx` 4, vendored. No Node. The phone menu is a popover: no script. |
+| Styling | One hand-written stylesheet, `static/app.css`; no framework. Geist and Geist Mono, vendored. |
 | Auth | Signed cookie (`axum-extra` `SignedCookieJar`), key derived from `SECRET_KEY` + `ADMIN_PASSWORD`. No session store. |
 | Jobs | In-memory queue, tokio workers limited by `WORKERS` (default = CPU cores − 1). |
 | Transcode | `flac -dc` piped into `fdkaac`; `sox` in between for sources above 48 kHz or 16 bits. |
