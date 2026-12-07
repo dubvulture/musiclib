@@ -1358,6 +1358,135 @@ button.small {
   color: var(--err);
 }
 
+/* History: entries under a heading per day, each with an icon for its kind,
+   its changes below its title and its time on the right. */
+.day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 26px 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.day::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.events {
+  margin-top: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.event {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: start;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.event:last-child {
+  border-bottom: 0;
+}
+
+.event-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.event-icon.tags {
+  background: #e8eefc;
+  color: #1d4ed8;
+}
+
+.event-icon.moves {
+  background: #e0f2f1;
+  color: #0e7490;
+}
+
+.event h3 {
+  margin: 2px 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.event.undone h3 {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.event-change {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.event-change code {
+  background: none;
+  padding: 0;
+}
+
+.event-peek {
+  margin: 4px 0 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+}
+
+.event-peek .path-change {
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.event details {
+  margin: 4px 0 0;
+}
+
+.event summary {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.event .paths {
+  padding: 6px 0 0;
+}
+
+.event-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.event-side form {
+  margin: 0;
+}
+
+.event-side time {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 700px) {
+  .event {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .event-icon {
+    display: none;
+  }
+}
+
 /* Values before and after a write keep their line breaks. */
 .diff td {
   white-space: pre-line;

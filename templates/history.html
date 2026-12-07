@@ -4,65 +4,93 @@
 {% block history %} aria-current="page"{% endblock %}
 
 {% block content %}
-<h1>History</h1>
-<p>Every tag write, run of moves and run of cover fixes, newest first. Undo puts back what one changed, unless a file changed since.</p>
+<hgroup>
+  <h1>History</h1>
+  <p>Every tag write, move and cover fix, newest first. Undo puts back what one changed, unless a file changed since.</p>
+</hgroup>
 
-{% if batches.is_empty() %}
+{% if days.is_empty() %}
 <p>Nothing written yet.</p>
 {% endif %}
 
-{% for batch in batches %}
-<article>
-  <div class="toolbar">
-    <span>{{ batch.when }} · {{ batch.summary }}</span>
-    {% if batch.undone %}
-    <small>Undone</small>
-    {% else %}
-    <form method="post" action="/history/{{ batch.id }}/undo"><button type="submit" class="quiet">Undo</button></form>
-    {% endif %}
-  </div>
-  {% if !batch.changes.tags.is_empty() %}
-  <details>
-    <summary>{{ batch.changes.tags.len() }} change{{ batch.changes.tags.len()|pluralize }}</summary>
-    <table class="diff">
-      <thead><tr><th>File</th><th>Key</th><th>Before</th><th>After</th></tr></thead>
-      <tbody>
-        {% for (path, change) in batch.changes.tags %}
-        <tr><td>{{ path }}</td><td>{{ change.key }}</td><td>{{ change.old_text() }}</td><td>{{ change.new_text() }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </details>
-  {% endif %}
-  {% if !batch.changes.moves.is_empty() %}
-  <details>
-    <summary>{{ batch.changes.moves.len() }} move{{ batch.changes.moves.len()|pluralize }}</summary>
-    <table class="diff">
-      <thead><tr><th>From</th><th>To</th></tr></thead>
-      <tbody>
-        {% for (from, to) in batch.changes.moves %}
-        <tr><td>{{ from }}</td><td>{{ to }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </details>
-  {% endif %}
-  {% if !batch.changes.covers.is_empty() || !batch.changes.art.is_empty() %}
-  <details>
-    <summary>{{ batch.changes.covers.len() + batch.changes.art.len() }} file{{ (batch.changes.covers.len() + batch.changes.art.len())|pluralize }}</summary>
-    <table class="diff">
-      <thead><tr><th>File</th><th>Change</th></tr></thead>
-      <tbody>
-        {% for (path, _) in batch.changes.covers %}
-        <tr><td>{{ path }}</td><td>Created</td></tr>
-        {% endfor %}
-        {% for (path, pictures) in batch.changes.art %}
-        <tr><td>{{ path }}</td><td>{{ pictures }} embedded picture{{ pictures|pluralize }} removed</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </details>
-  {% endif %}
-</article>
+{# Each entry leads with what it did; its time is small, on the right. What it
+   changed shows below, grouped as the preview showed it, the full list
+   folded. #}
+{% for day in days %}
+<h2 class="day">{{ day.label }}</h2>
+<ol class="panel events">
+  {% for batch in day.batches %}
+  <li class="event{% if batch.undone %} undone{% endif %}">
+    <span class="event-icon {{ batch.kind() }}">
+      {% match batch.kind() %}
+      {% when "tags" %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>
+      {% when "moves" %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 13h6M13 10.5l2.5 2.5-2.5 2.5"/></svg>
+      {% else %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>
+      {% endmatch %}
+    </span>
+    <div class="event-body">
+      <h3>{{ batch.summary }}</h3>
+
+      {% for group in batch.tag_groups() %}
+      <p class="event-change">
+        <code>{{ group.key }}</code>
+        {% if let Some(old) = group.old_line() %}<span class="old">{{ old }}</span>{% else %}<span class="muted">different values</span>{% endif %}
+        →
+        {% if group.new.is_empty() %}<span class="muted">removed</span>{% else %}<span class="new">{{ group.new_line() }}</span>{% endif %}
+        <span class="muted">on {{ group.tracks.len() }} track{{ group.tracks.len()|pluralize }}</span>
+      </p>
+      {% endfor %}
+
+      {% for folder in batch.folder_moves() %}
+      {% let change = folder.change %}
+      <div class="event-peek">{% include "path_change.html" %}</div>
+      {% endfor %}
+      {% for change in batch.renames() %}
+      <div class="event-peek">{% include "path_change.html" %}</div>
+      {% endfor %}
+
+      {% if !batch.changes.covers.is_empty() || !batch.changes.art.is_empty() %}
+      <p class="event-change muted">
+        {% if !batch.changes.covers.is_empty() %}{{ batch.changes.covers.len() }} folder.jpg created{% endif %}
+        {%- if !batch.changes.covers.is_empty() && !batch.changes.art.is_empty() %}, {% endif %}
+        {%- if !batch.changes.art.is_empty() %}{{ batch.pictures() }} embedded picture{{ batch.pictures()|pluralize }} removed from {{ batch.changes.art.len() }} track{{ batch.changes.art.len()|pluralize }}{% endif %}
+      </p>
+      {% endif %}
+
+      <details>
+        {% let files = batch.changes.tags.len() + batch.changes.moves.len() + batch.changes.covers.len() + batch.changes.art.len() %}
+        <summary>Every change ({{ files }})</summary>
+        <ul class="paths">
+          {% for (path, change) in batch.changes.tags %}
+          <li>{{ path }} <code>{{ change.key }}</code> <span class="old">{{ change.old_text() }}</span> → <span class="new">{{ change.new_text() }}</span></li>
+          {% endfor %}
+          {% for (from, to) in batch.changes.moves %}
+          <li>{{ from }} → {{ to }}</li>
+          {% endfor %}
+          {% for (path, _) in batch.changes.covers %}
+          <li>{{ path }} <span class="muted">created</span></li>
+          {% endfor %}
+          {% for (path, pictures) in batch.changes.art %}
+          <li>{{ path }} <span class="muted">{{ pictures }} embedded picture{{ pictures|pluralize }} removed</span></li>
+          {% endfor %}
+        </ul>
+      </details>
+    </div>
+    <div class="event-side">
+      <time datetime="{{ batch.when }}" title="{{ batch.when }}">{{ batch.time }}</time>
+      {% if batch.undone %}
+      <span class="chip">Undone</span>
+      {% else %}
+      <form method="post" action="/history/{{ batch.id }}/undo">
+        <button type="submit" class="quiet small">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>
+          Undo
+        </button>
+      </form>
+      {% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ol>
 {% endfor %}
 {% endblock %}

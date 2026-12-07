@@ -128,17 +128,112 @@ pub fn drop_if_empty(db: &db::Db, batch: i64) -> anyhow::Result<()> {
 
 struct Batch {
     id: i64,
-    /// Local time, as SQLite formats it.
+    /// Local date and time, as SQLite formats it.
     when: String,
+    /// Local time of day, `HH:MM`.
+    time: String,
     summary: String,
     undone: bool,
     changes: Changes,
 }
 
+impl Batch {
+    /// What the batch did, for its icon: "tags", "moves" or "covers".
+    fn kind(&self) -> &'static str {
+        if !self.changes.tags.is_empty() {
+            "tags"
+        } else if !self.changes.moves.is_empty() {
+            "moves"
+        } else {
+            "covers"
+        }
+    }
+
+    fn tag_groups(&self) -> Vec<edit::ChangeGroup> {
+        edit::group_changes(
+            self.changes
+                .tags
+                .iter()
+                .map(|(path, change)| (path.as_str(), change)),
+        )
+    }
+
+    fn folder_moves(&self) -> Vec<moves::FolderMove> {
+        moves::folder_moves(
+            self.changes
+                .moves
+                .iter()
+                .map(|(from, to)| (from.as_str(), to.as_str())),
+        )
+    }
+
+    fn renames(&self) -> Vec<moves::PathChange> {
+        moves::renames(
+            self.changes
+                .moves
+                .iter()
+                .map(|(from, to)| (from.as_str(), to.as_str())),
+        )
+    }
+
+    /// The embedded pictures a cover fix removed, in all its tracks.
+    fn pictures(&self) -> usize {
+        self.changes.art.iter().map(|(_, pictures)| pictures).sum()
+    }
+}
+
+/// The batches of one local day, newest first.
+struct Day {
+    /// "Today", "Yesterday", or as "Sunday 6 December 2026".
+    label: String,
+    batches: Vec<Batch>,
+}
+
 #[derive(Template)]
 #[template(path = "history.html")]
 struct HistoryPage {
-    batches: Vec<Batch>,
+    days: Vec<Day>,
+}
+
+/// A day's label from SQLite's `%w %d %m %Y` of it, unless it is today or
+/// yesterday.
+fn day_label(relative: Option<String>, parts: &str) -> String {
+    const WEEKDAYS: [&str; 7] = [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+    ];
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    if let Some(relative) = relative {
+        return relative;
+    }
+    let numbers: Vec<usize> = parts
+        .split(' ')
+        .filter_map(|part| part.parse().ok())
+        .collect();
+    match numbers[..] {
+        [weekday, day, month, year] if weekday < 7 && (1..=12).contains(&month) => {
+            format!("{} {day} {} {year}", WEEKDAYS[weekday], MONTHS[month - 1])
+        }
+        _ => parts.to_owned(),
+    }
 }
 
 /// A batch's changes, each list in the order they were made.
@@ -199,37 +294,59 @@ fn batch_changes(conn: &Connection, batch: i64) -> anyhow::Result<Changes> {
 
 /// Every batch, newest first, each with its Undo button.
 pub async fn history(State(state): State<AppState>) -> Result<Response, AppError> {
-    let batches = db::run(&state.db, |conn| {
+    let days = db::run(&state.db, |conn| {
         // shortcut: the last 100 batches only; page through older ones if
         // undoing them ever matters.
         let mut statement = conn
             .prepare(
-                "SELECT id, datetime(created_at, 'unixepoch', 'localtime'), summary,
-                        undone_at IS NOT NULL
+                "SELECT id, datetime(created_at, 'unixepoch', 'localtime'),
+                        strftime('%H:%M', created_at, 'unixepoch', 'localtime'),
+                        summary, undone_at IS NOT NULL,
+                        CASE date(created_at, 'unixepoch', 'localtime')
+                            WHEN date('now', 'localtime') THEN 'Today'
+                            WHEN date('now', 'localtime', '-1 day') THEN 'Yesterday'
+                        END,
+                        strftime('%w %d %m %Y', created_at, 'unixepoch', 'localtime')
                  FROM batches ORDER BY id DESC LIMIT 100",
             )
             .context("prepare the batch query")?;
         let rows = statement
             .query_map([], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                Ok((
+                    (
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ),
+                    day_label(row.get(5)?, &row.get::<_, String>(6)?),
+                ))
             })
             .context("query the batches")?;
-        let mut batches = Vec::new();
+        let mut days: Vec<Day> = Vec::new();
         for row in rows {
-            let (id, when, summary, undone) = row.context("read a batch row")?;
-            let changes = batch_changes(conn, id)?;
-            batches.push(Batch {
+            let ((id, when, time, summary, undone), label) = row.context("read a batch row")?;
+            let batch = Batch {
                 id,
                 when,
+                time,
                 summary,
                 undone,
-                changes,
-            });
+                changes: batch_changes(conn, id)?,
+            };
+            match days.last_mut() {
+                Some(day) if day.label == label => day.batches.push(batch),
+                _ => days.push(Day {
+                    label,
+                    batches: vec![batch],
+                }),
+            }
         }
-        Ok(batches)
+        Ok(days)
     })
     .await?;
-    Ok(page(HistoryPage { batches }))
+    Ok(page(HistoryPage { days }))
 }
 
 // ==============================================================================
@@ -318,4 +435,15 @@ pub async fn undo(
         Ok((status, page(notice)).into_response())
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn days_are_named_in_full_unless_recent() {
+        assert_eq!(day_label(None, "0 06 12 2026"), "Sunday 6 December 2026");
+        assert_eq!(day_label(Some("Today".to_owned()), "0 06 12 2026"), "Today");
+    }
 }

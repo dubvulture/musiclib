@@ -58,61 +58,67 @@ struct AlbumMoves {
 }
 
 impl AlbumMoves {
-    /// The renames that move a whole folder's files, keeping their names,
-    /// each folder once with the names that move along.
     fn folder_moves(&self) -> Vec<FolderMove> {
-        let mut folders: Vec<FolderMove> = Vec::new();
-        for m in &self.moves {
-            let (Some((from_dir, from_name)), Some((to_dir, to_name))) =
-                (m.from.rsplit_once('/'), m.to.rsplit_once('/'))
-            else {
-                continue;
-            };
-            if from_name != to_name {
-                continue;
-            }
-            let name = from_name.to_owned();
-            match (folders.iter_mut()).find(|folder| folder.from == from_dir && folder.to == to_dir)
-            {
-                Some(folder) => folder.names.push(name),
-                None => folders.push(FolderMove {
-                    from: from_dir.to_owned(),
-                    to: to_dir.to_owned(),
-                    change: PathChange::new(from_dir, to_dir),
-                    names: vec![name],
-                }),
-            }
-        }
-        folders
+        folder_moves(self.moves.iter().map(|m| (m.from.as_str(), m.to.as_str())))
     }
 
-    /// The renames that change a file's own name, each shown on its own.
     fn renames(&self) -> Vec<PathChange> {
-        (self.moves.iter())
-            .filter(|m| {
-                (m.from.rsplit_once('/').map(|(_, name)| name))
-                    != (m.to.rsplit_once('/').map(|(_, name)| name))
-            })
-            .map(|m| PathChange::new(&m.from, &m.to))
-            .collect()
+        renames(self.moves.iter().map(|m| (m.from.as_str(), m.to.as_str())))
     }
 }
 
+/// The (from, to) renames that move a whole folder's files, keeping their
+/// names: each folder once, with the names that move along. The history
+/// shows a run of moves the same way.
+pub(crate) fn folder_moves<'a>(moves: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<FolderMove> {
+    let mut folders: Vec<FolderMove> = Vec::new();
+    for (from, to) in moves {
+        let (Some((from_dir, from_name)), Some((to_dir, to_name))) =
+            (from.rsplit_once('/'), to.rsplit_once('/'))
+        else {
+            continue;
+        };
+        if from_name != to_name {
+            continue;
+        }
+        let name = from_name.to_owned();
+        match (folders.iter_mut()).find(|folder| folder.from == from_dir && folder.to == to_dir) {
+            Some(folder) => folder.names.push(name),
+            None => folders.push(FolderMove {
+                from: from_dir.to_owned(),
+                to: to_dir.to_owned(),
+                change: PathChange::new(from_dir, to_dir),
+                names: vec![name],
+            }),
+        }
+    }
+    folders
+}
+
+/// The (from, to) renames that change a file's own name, each on its own.
+pub(crate) fn renames<'a>(moves: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<PathChange> {
+    let name = |path: &'a str| path.rsplit_once('/').map_or(path, |(_, name)| name);
+    moves
+        .filter(|(from, to)| name(from) != name(to))
+        .map(|(from, to)| PathChange::new(from, to))
+        .collect()
+}
+
 /// Files that move from one folder to another under the same names.
-struct FolderMove {
+pub(crate) struct FolderMove {
     from: String,
     to: String,
-    change: PathChange,
-    names: Vec<String>,
+    pub change: PathChange,
+    pub names: Vec<String>,
 }
 
 /// A path before and after a move, split around what changes: the common
 /// start and end show plain, the middle is highlighted.
-struct PathChange {
-    start: String,
-    old: String,
-    new: String,
-    end: String,
+pub(crate) struct PathChange {
+    pub start: String,
+    pub old: String,
+    pub new: String,
+    pub end: String,
 }
 
 impl PathChange {

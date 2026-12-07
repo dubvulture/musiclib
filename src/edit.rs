@@ -287,6 +287,10 @@ impl KeyChange {
     }
 }
 
+fn one_line(text: &str) -> String {
+    text.replace("\r\n", "\n").replace(['\r', '\n'], "; ")
+}
+
 fn shown(values: &[String]) -> String {
     match values {
         [] => "(none)".to_owned(),
@@ -324,6 +328,16 @@ impl ChangeGroup {
 
     pub fn new_text(&self) -> String {
         shown(&self.new)
+    }
+
+    /// The old values on one line, as the history lists them. A value may
+    /// hold a line break of its own, CR included.
+    pub fn old_line(&self) -> Option<String> {
+        self.old_text().map(|text| one_line(&text))
+    }
+
+    pub fn new_line(&self) -> String {
+        one_line(&self.new_text())
     }
 }
 
@@ -1112,6 +1126,9 @@ mod tests {
             body.contains("Edit tags: 2 files in Igevohatu/1997 - YB Kulapeni"),
             "{body}"
         );
-        assert!(body.contains("<small>Undone</small>"), "{body}");
+        assert!(
+            body.contains(r#"<span class="chip">Undone</span>"#),
+            "{body}"
+        );
     }
 }
