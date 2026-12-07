@@ -566,6 +566,28 @@ struct PlanPage {
     plan: Plan,
 }
 
+impl PlanPage {
+    /// The bar's segments, as (class, CSS width): the mirror's tracks in
+    /// sync, to encode, to retag and to move, the empty ones left out.
+    fn segments(&self) -> Vec<(&'static str, String)> {
+        let plan = &self.plan;
+        let counts = [
+            ("in-sync", plan.in_sync),
+            ("encode", plan.encode.len()),
+            ("retag", plan.retag.len()),
+            ("move", plan.moves.len()),
+        ];
+        let tracks: usize = counts.iter().map(|(_, count)| count).sum();
+        (counts.into_iter())
+            .filter(|(_, count)| *count > 0)
+            .map(|(class, count)| {
+                let share = count as f64 * 100.0 / tracks as f64;
+                (class, format!("{share:.2}%"))
+            })
+            .collect()
+    }
+}
+
 /// The plan page of the target in `folder`, with the run form.
 pub async fn preview(
     State(state): State<AppState>,

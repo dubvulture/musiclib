@@ -862,6 +862,22 @@ tr.disc:has(> .check > :checked) td {
   font-size: 16px;
 }
 
+/* A folded panel's arrow, pointing down when closed and up when open. */
+.panel > summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin: 0 4px 4px auto;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg);
+}
+
+.panel[open] > summary::after {
+  margin-bottom: -4px;
+  transform: rotate(-135deg);
+}
+
 .panel[open] > summary {
   margin: 0;
   border-bottom: 1px solid var(--line-soft);
@@ -1229,6 +1245,82 @@ button.small {
   .new-mirror {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* The sync plan: a bar of the mirror's tracks by what happens to them,
+   then the counts; a count of 0 is grey. */
+.plan {
+  display: grid;
+  gap: 18px;
+  padding: 18px;
+}
+
+.bar {
+  display: flex;
+  gap: 2px;
+  height: 16px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--line-soft);
+}
+
+.bar i {
+  display: block;
+}
+
+.in-sync {
+  background: #52525b;
+}
+
+.encode {
+  background: var(--accent);
+}
+
+.retag {
+  background: #1d4ed8;
+}
+
+.move {
+  background: #0e7490;
+}
+
+.counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9em, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.counts dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.counts dd {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.counts .zero dd {
+  color: #9d9da6;
+}
+
+.swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.orphans label {
+  margin: 0;
+  font: inherit;
 }
 
 /* Values before and after a write keep their line breaks. */
