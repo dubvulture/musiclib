@@ -125,6 +125,15 @@ struct HomePage {
     albums: Vec<AlbumCard>,
 }
 
+impl HomePage {
+    fn album_count(&self) -> usize {
+        self.sections
+            .iter()
+            .map(|section| section.albums.len())
+            .sum()
+    }
+}
+
 #[derive(Deserialize)]
 pub struct HomeQuery {
     #[serde(default)]

@@ -1,14 +1,4 @@
-{# Cover cards for `albums`; included by pages that list albums. #}
+{# Cover cards for `albums`, in a grid; included by pages that list albums. #}
 <div class="albums">
-  {% for album in albums %}
-  <a class="album" href="/albums/{{ album.id }}">
-    {% if album.has_cover %}
-    <img src="/albums/{{ album.id }}/cover" alt="" loading="lazy">
-    {% else %}
-    <div class="no-cover">No cover</div>
-    {% endif %}
-    <strong>{{ album.title }}</strong>
-    <small>{{ album.subtitle }}</small>
-  </a>
-  {% endfor %}
+  {% for album in albums %}{% include "album_card.html" %}{% endfor %}
 </div>

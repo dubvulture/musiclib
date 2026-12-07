@@ -113,7 +113,16 @@ code {
   overflow-wrap: anywhere;
 }
 
+hgroup {
+  margin-bottom: 24px;
+}
+
+hgroup > h1 {
+  margin-bottom: 4px;
+}
+
 hgroup > p {
+  margin: 0;
   color: var(--muted);
 }
 
@@ -551,34 +560,52 @@ a.quiet:hover {
   border-radius: var(--radius);
 }
 
-/* Artist cards, on the home page and the artist's own page. On the home
-   page the whole card links to the artist: the name's link stretches an
-   invisible layer over the card, and the album cards sit above that layer
-   so each cover still opens its album. (Links cannot be nested, hence the
-   layer.) */
-.artist {
-  position: relative;
+/* The library: one bin per artist, as in a record shop. The artist's name
+   sits on a divider card as wide as one cover; the covers follow in a row,
+   and bins flow on in rows of their own. */
+.bins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 30px 28px;
+  align-items: flex-start;
 }
 
-.artist-link {
-  color: inherit;
+.bin {
+  display: grid;
+  gap: 10px;
+  max-width: 100%;
+}
+
+/* Room for a name on two lines, so covers line up across bins. */
+.bin-tab {
+  max-width: 150px;
+  min-height: 68px;
+  padding-top: 6px;
+  border-top: 3px solid var(--ink);
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.3;
   text-decoration: none;
 }
 
-.artist-link::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 12px;
+.bin-tab:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
 }
 
-.artist-link:focus-visible::after {
-  outline: 3px solid #fdba74;
+.bin-tab small {
+  display: block;
+  font-weight: 400;
 }
 
-.artist .album {
-  position: relative;
-  z-index: 1;
+.bin-albums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.bin-albums .album {
+  width: 150px;
 }
 
 /* The tag editor: each field's label beside its box. */

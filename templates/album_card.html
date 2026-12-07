@@ -1,0 +1,10 @@
+{# One album's cover card, for the `album` of the including loop. #}
+<a class="album" href="/albums/{{ album.id }}">
+  {% if album.has_cover %}
+  <img src="/albums/{{ album.id }}/cover" alt="" loading="lazy">
+  {% else %}
+  <div class="no-cover">No cover</div>
+  {% endif %}
+  <strong>{{ album.title }}</strong>
+  <small>{{ album.subtitle }}</small>
+</a>
