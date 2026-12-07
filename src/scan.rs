@@ -290,7 +290,9 @@ pub(crate) fn index_file(
 /// Lists the FLAC files under `dir` into `listing`, with paths relative to
 /// `library`.
 ///
-/// Skips symlinks, which could loop, and NAS or OS litter (see [`is_litter`]).
+/// Skips NAS or OS litter (see [`is_litter`]), and symlinks, which could
+/// loop: those are reported with the unreadable files, so a library built
+/// from symlinked folders does not just look incomplete.
 fn list(library: &Path, dir: &Path, listing: &mut Listing) -> anyhow::Result<()> {
     let entries = std::fs::read_dir(dir).with_context(|| format!("list {}", dir.display()))?;
     for entry in entries {
@@ -298,6 +300,14 @@ fn list(library: &Path, dir: &Path, listing: &mut Listing) -> anyhow::Result<()>
         let path = entry.path();
         let kind = (entry.file_type()).with_context(|| format!("stat {}", path.display()))?;
         let hidden = is_litter(&entry.file_name());
+        if kind.is_symlink() && !hidden {
+            let relative = path
+                .strip_prefix(library)
+                .expect("listed under the library");
+            let reason = "a symlink, which the scan does not follow".to_owned();
+            (listing.unreadable).push((relative.to_string_lossy().into_owned(), reason));
+            continue;
+        }
         let is_flac = kind.is_file()
             && path
                 .extension()
@@ -732,15 +742,19 @@ mod tests {
             .expect("modification time is settable");
         std::fs::remove_file(library.join(clips[1])).expect("clip copy is removable");
         std::fs::write(library.join("broken.flac"), "not audio").expect("writable");
+        // A symlinked folder is reported, not followed.
+        std::os::unix::fs::symlink(library.join("@eaDir"), library.join("Linked"))
+            .expect("symlinks are supported");
 
         let third = scan_into(&db, &library);
         assert_eq!((third.added, third.changed, third.removed), (0, 1, 1));
-        let unreadable: Vec<&str> = third
+        let mut unreadable: Vec<&str> = third
             .unreadable
             .iter()
             .map(|(path, _)| path.as_str())
             .collect();
-        assert_eq!(unreadable, ["broken.flac"]);
+        unreadable.sort_unstable();
+        assert_eq!(unreadable, ["Linked", "broken.flac"]);
         assert_eq!(id_of(clips[0]), edited_id, "an edited file keeps its id");
         let files: i64 = lock(&db)
             .query_row("SELECT count(*) FROM files", [], |row| row.get(0))
