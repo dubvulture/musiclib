@@ -783,7 +783,7 @@ mod tests {
         assert!(body.contains("<h2>Last scan</h2>"), "{body}");
         assert!(body.contains("<dt>New</dt><dd>0</dd>"), "{body}");
         assert!(
-            !body.contains("hx-trigger"),
+            !body.contains(r#"hx-get="/scan""#),
             "a finished scan stops the polling"
         );
     }

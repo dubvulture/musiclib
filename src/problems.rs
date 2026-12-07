@@ -83,6 +83,13 @@ pub async fn view(
     Ok(page(ProblemsPage { sections, current }))
 }
 
+/// Whether any section has entries: the sidebar's "!" on Problems.
+pub(crate) fn any(conn: &Connection) -> anyhow::Result<bool> {
+    Ok(sections(conn)?
+        .iter()
+        .any(|section| !section.entries.is_empty()))
+}
+
 /// Every section, in page order: tag problems, then file problems, then the
 /// layout, which needs the tags fixed first.
 fn sections(conn: &Connection) -> anyhow::Result<Vec<Section>> {

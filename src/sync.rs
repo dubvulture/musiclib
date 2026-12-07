@@ -947,7 +947,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert!(page.contains("Encoded</dt><dd>4</dd>"), "{page}");
         assert!(
-            !page.contains("hx-trigger"),
+            !page.contains(r#"hx-get="/sync""#),
             "a finished sync stops the polling"
         );
         let (_, page) = request(&state, "GET", "/targets/sync?folder=aac", "").await;

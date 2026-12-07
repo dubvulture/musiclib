@@ -11,7 +11,8 @@
 <body>
   {#- The sidebar. A page marks its section by filling one of the blocks
       library, problems, history or mirrors with aria-current="page"; the
-      home page fills search_attrs, so typing searches in place. #}
+      home page fills search_attrs, so typing searches in place. The "!" on
+      Problems and a running scan's mark load after the page (see nav.rs). #}
   {% block nav %}
   <header class="phone-bar">
     <a class="brand" href="/"><span class="logo"></span>musiclib</a>
@@ -37,6 +38,7 @@
       <a href="/problems"{% block problems %}{% endblock %}>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17v.5"/></svg>
         Problems
+        <span hx-get="/nav/problems" hx-trigger="load" hx-swap="outerHTML"></span>
       </a>
       <a href="/history"{% block history %}{% endblock %}>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
@@ -48,6 +50,7 @@
       </a>
     </nav>
     <div class="side-foot">
+      <span hx-get="/nav/scan" hx-trigger="load" hx-swap="outerHTML"></span>
       {# Starts a scan and opens the scan page, which shows its progress. #}
       <form method="post" action="/scan">
         <button type="submit" class="bar-button">

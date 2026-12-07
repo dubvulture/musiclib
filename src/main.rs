@@ -10,6 +10,7 @@ mod journal;
 mod layout;
 mod mirror;
 mod moves;
+mod nav;
 mod problems;
 mod scan;
 mod sync;
@@ -52,6 +53,8 @@ pub struct AppState {
     sync: sync::Progress,
     /// How many files a sync encodes at once, from `WORKERS`.
     workers: usize,
+    /// Whether the index has problems, for the sidebar.
+    problems_seen: nav::ProblemsSeen,
 }
 
 impl AppState {
@@ -76,6 +79,7 @@ impl AppState {
             // One core left for the app and the NAS.
             workers: std::thread::available_parallelism()
                 .map_or(1, |cores| cores.get().saturating_sub(1).max(1)),
+            problems_seen: nav::ProblemsSeen::default(),
         }
     }
 }
@@ -114,6 +118,8 @@ pub fn app(state: AppState) -> Router {
         .route("/targets/save", post(targets::update))
         .route("/targets/sync", get(sync::preview).post(sync::start))
         .route("/sync", get(sync::status))
+        .route("/nav/problems", get(nav::problems))
+        .route("/nav/scan", get(nav::scan))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_login,
