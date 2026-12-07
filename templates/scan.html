@@ -4,48 +4,104 @@
 {% block library %} aria-current="page"{% endblock %}
 
 {% block content %}
-<h1>Library scan</h1>
 {# While a scan runs, htmx asks for this page every second and swaps in only
    #scan. A finished scan renders #scan without the trigger, which stops the
    polling. Without JavaScript, reloading the page shows the progress. #}
 <section id="scan"{% if running() %} hx-get="/scan" hx-trigger="every 1s" hx-select="#scan" hx-swap="outerHTML"{% endif %}>
-  <p>The index holds {{ files }} file{{ files|pluralize }} in {{ albums }} album{{ albums|pluralize }}.</p>
+  <div class="page-head">
+    <hgroup>
+      <h1>Library scan</h1>
+      <p>Reads the tags of new and changed files into the index. Nothing else scans.</p>
+    </hgroup>
+    {% if !running() %}
+    <form method="post" action="/scan">
+      <button type="submit">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg>
+        Rescan
+      </button>
+    </form>
+    {% endif %}
+  </div>
+
+  <section class="panel plan">
+    <dl class="counts">
+      <div><dt>Files in the index</dt><dd>{{ files }}</dd></div>
+      <div><dt>Albums</dt><dd>{{ albums }}</dd></div>
+    </dl>
+  </section>
+
   {% match state %}
   {% when ScanState::Idle %}
   <p>No scan since the app started.</p>
   {% when ScanState::Running with { read, total } %}
-    {% if let Some(total) = total %}
-  <p>Reading the tags of new and changed files: {{ read }} of {{ total }}.</p>
-  <progress value="{{ read }}" max="{{ total }}"></progress>
-    {% else %}
-  <p>Listing files…</p>
-  <progress></progress>
-    {% endif %}
+  <section class="panel">
+    <header>
+      <div>
+        <h2>Scanning</h2>
+        <p>The index changes only when the scan ends.</p>
+      </div>
+      {% if let Some(total) = total %}<span class="chip">{{ read }} of {{ total }}</span>{% endif %}
+    </header>
+    <div class="plan">
+      {% if let Some(total) = total %}
+      <progress value="{{ read }}" max="{{ total }}"></progress>
+      <ol class="steps">
+        <li class="done">Listing files: {{ total }} new or changed</li>
+        <li class="now">Reading their tags: {{ read }} of {{ total }}</li>
+      </ol>
+      {% else %}
+      <progress></progress>
+      <ol class="steps">
+        <li class="now">Listing files…</li>
+        <li>Reading the tags of new and changed files</li>
+      </ol>
+      {% endif %}
+    </div>
+  </section>
   {% when ScanState::Done with (summary) %}
-  {# No "files" after the counts, which would need a plural for each: the
-     sentence above says what is counted. A scan under a second says so,
-     rather than "0.0 s". #}
-  <p>
-    Last scan: {{ summary.added }} new, {{ summary.changed }} changed and
-    {{ summary.removed }} removed, in
-    {% if summary.seconds < 1.0 %}under a second{% else %}{{ "{:.1}"|format(summary.seconds) }} s{% endif %}.
-  </p>
+  <section class="panel">
+    <header>
+      <div class="result">
+        {% let ok = summary.unreadable.is_empty() %}{% include "result_mark.html" %}
+        <div>
+          <h2>Last scan</h2>
+          {# A scan under a second says so, rather than "0.0 s". #}
+          <p>Finished in {% if summary.seconds < 1.0 %}under a second{% else %}{{ "{:.1}"|format(summary.seconds) }} s{% endif %}.</p>
+        </div>
+      </div>
+    </header>
+    <div class="plan">
+      <dl class="counts">
+        <div{% if summary.added == 0 %} class="zero"{% endif %}><dt>New</dt><dd>{{ summary.added }}</dd></div>
+        <div{% if summary.changed == 0 %} class="zero"{% endif %}><dt>Changed</dt><dd>{{ summary.changed }}</dd></div>
+        <div{% if summary.removed == 0 %} class="zero"{% endif %}><dt>Removed</dt><dd>{{ summary.removed }}</dd></div>
+        <div{% if summary.unreadable.is_empty() %} class="zero"{% endif %}><dt>Unreadable</dt><dd>{{ summary.unreadable.len() }}</dd></div>
+      </dl>
+    </div>
     {% if !summary.unreadable.is_empty() %}
-  <details>
     {% let count = summary.unreadable.len() %}
-    <summary>{{ count }} file{{ count|pluralize }} could not be read and {{ count|pluralize("is", "are") }} left out of the index</summary>
-    <ul>
-      {% for (path, reason) in summary.unreadable %}
-      <li><code>{{ path }}</code>: {{ reason }}</li>
-      {% endfor %}
-    </ul>
-  </details>
+    <details open>
+      <summary>{{ count }} file{{ count|pluralize }} could not be read and {{ count|pluralize("is", "are") }} left out of the index</summary>
+      <ul class="paths">
+        {% for (path, reason) in summary.unreadable %}
+        <li>{{ path }} <span class="muted">{{ reason }}</span></li>
+        {% endfor %}
+      </ul>
+    </details>
     {% endif %}
+  </section>
   {% when ScanState::Failed with (error) %}
-  <p>The last scan failed and left the index as it was: {{ error }}</p>
+  <section class="panel">
+    <header>
+      <div class="result">
+        {% let ok = false %}{% include "result_mark.html" %}
+        <div>
+          <h2>The last scan failed</h2>
+          <p>The index is as it was: {{ error }}</p>
+        </div>
+      </div>
+    </header>
+  </section>
   {% endmatch %}
-  {% if !running() %}
-  <form method="post" action="/scan"><button type="submit" class="quiet">Rescan</button></form>
-  {% endif %}
 </section>
 {% endblock %}

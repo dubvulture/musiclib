@@ -780,7 +780,8 @@ mod tests {
         }
         let (status, body) = request(&state, "GET", "/scan", "").await;
         assert_eq!(status, StatusCode::OK);
-        assert!(body.contains("Last scan: 0 new"), "{body}");
+        assert!(body.contains("<h2>Last scan</h2>"), "{body}");
+        assert!(body.contains("<dt>New</dt><dd>0</dd>"), "{body}");
         assert!(
             !body.contains("hx-trigger"),
             "a finished scan stops the polling"

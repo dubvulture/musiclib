@@ -1487,6 +1487,31 @@ button.small {
   }
 }
 
+/* The steps of a running scan: done, under way, to come. */
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.steps .done {
+  color: #1d6b45;
+}
+
+.steps .done::before {
+  content: "✓ ";
+}
+
+.steps .now {
+  color: var(--ink);
+  font-weight: 500;
+}
+
 /* Values before and after a write keep their line breaks. */
 .diff td {
   white-space: pre-line;
