@@ -734,6 +734,137 @@ tr.disc:has(> .check > :checked) td {
   width: 150px;
 }
 
+/* Problems: the kinds in a list beside the one picked. */
+.split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.kinds {
+  flex: 1 1 250px;
+  max-width: 290px;
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.kinds a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.kinds a:hover {
+  background: var(--line-soft);
+}
+
+.kinds a span {
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.kinds a.none {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.kinds a.none span {
+  font-weight: 400;
+}
+
+.kinds a[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.kind {
+  flex: 999 1 560px;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.kind header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.kind h2,
+.kind header p {
+  margin: 0;
+}
+
+.kind header p {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.kind ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kind li {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.kind li:last-child {
+  border-bottom: 0;
+}
+
+.kind li > a {
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.kind li > a:hover {
+  text-decoration: underline;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* A short fact about an entry; long ones wrap inside the chip. */
+.chip {
+  padding: 2px 10px;
+  border-radius: 12px;
+  background: #fbf0d4;
+  color: #7a4f00;
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 700px) {
+  .kinds {
+    max-width: none;
+  }
+}
+
 /* The tag editor: each field's label beside its box. */
 .tag-fields label {
   display: grid;

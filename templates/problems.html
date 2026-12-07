@@ -3,32 +3,50 @@
 {% block problems %} aria-current="page"{% endblock %}
 
 {% block content %}
-<h1>Problems</h1>
-<p>As found by the last scan. Each album links to its page.</p>
+<hgroup>
+  <h1>Problems</h1>
+  <p>As found by the last scan.</p>
+</hgroup>
 
-{% for section in sections %}
-  {% if section.entries.is_empty() %}
-<p>{{ section.title }}: none.</p>
-  {% else %}
-<details>
-  <summary>{{ section.title }}: {{ section.entries.len() }} {{ section.noun }}{{ section.entries.len()|pluralize }}</summary>
-  {% if let Some(note) = section.note %}<p>{{ note }}</p>{% endif %}
-  {% if let Some((href, label)) = section.action %}<p><a href="{{ href }}" role="button" class="quiet">{{ label }}</a></p>{% endif %}
-  <ul>
-    {% for entry in section.entries %}
-    <li>
-      {%- if let Some(id) = entry.album_id %}<a href="/albums/{{ id }}">{{ entry.name }}</a>{% else %}{{ entry.name }}{% endif -%}
-      {#- One detail on the same line, several in a list under the name. #}
-      {%- if entry.details.len() == 1 %}: {{ entry.details[0] }}{% endif -%}
-      {%- if entry.details.len() > 1 %}
-      <ul>
-        {% for detail in entry.details %}<li>{{ detail }}</li>{% endfor %}
-      </ul>
-      {%- endif %}
-    </li>
+{# Every kind with its count; the one picked shows beside the list. Each kind
+   is a link, so the page needs no script. #}
+<div class="split">
+  <nav class="kinds" aria-label="Kinds of problem">
+    {% for section in sections %}
+    <a href="/problems?kind={{ section.slug }}"
+       {%- if loop.index0 == current %} aria-current="page"{% endif %}
+       {%- if section.entries.is_empty() %} class="none"{% endif %}>
+      {{- section.title }}<span>{% if section.entries.is_empty() %}None{% else %}{{ section.entries.len() }}{% endif %}</span></a>
     {% endfor %}
-  </ul>
-</details>
-  {% endif %}
-{% endfor %}
+  </nav>
+
+  {% let section = self.current() %}
+  <section class="kind">
+    <header>
+      <div>
+        <h2>{{ section.title }}</h2>
+        <p>
+          {%- if section.entries.is_empty() %}None found.
+          {%- else %}{{ section.entries.len() }} {{ section.noun }}{{ section.entries.len()|pluralize }}.{% endif %}
+          {%- if let Some(note) = section.note %} {{ note }}{% endif -%}
+        </p>
+      </div>
+      {% if let Some((href, label)) = section.action %}
+      {% if !section.entries.is_empty() %}<a href="{{ href }}" role="button">{{ label }}</a>{% endif %}
+      {% endif %}
+    </header>
+    <ul>
+      {% for entry in section.entries %}
+      <li>
+        {% if let Some(id) = entry.album_id %}<a href="/albums/{{ id }}">{{ entry.name }}</a>{% else %}<span>{{ entry.name }}</span>{% endif %}
+        {% if !entry.details.is_empty() %}
+        <div class="chips">
+          {% for detail in entry.details %}<span class="chip">{{ detail }}</span>{% endfor %}
+        </div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
 {% endblock %}

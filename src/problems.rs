@@ -9,9 +9,10 @@ use std::collections::BTreeMap;
 
 use anyhow::Context;
 use askama::Template;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::response::Response;
 use rusqlite::{Connection, Row, params_from_iter};
+use serde::Deserialize;
 
 use crate::fields::{self, CanonicalField, Tags};
 use crate::{AppError, AppState, browse, db, layout, page};
@@ -32,6 +33,8 @@ struct Entry {
 
 /// One kind of problem.
 struct Section {
+    /// Names the kind in the page's address: `/problems?kind=covers`.
+    slug: &'static str,
     title: &'static str,
     /// What the entries are, in the singular: "album" or "folder".
     noun: &'static str,
@@ -42,22 +45,50 @@ struct Section {
     entries: Vec<Entry>,
 }
 
+/// Every kind in a list, and the entries of the one picked.
 #[derive(Template)]
 #[template(path = "problems.html")]
 struct ProblemsPage {
     sections: Vec<Section>,
+    /// The index of the kind shown.
+    current: usize,
 }
 
-pub async fn view(State(state): State<AppState>) -> Result<Response, AppError> {
+impl ProblemsPage {
+    fn current(&self) -> &Section {
+        &self.sections[self.current]
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ProblemsQuery {
+    kind: Option<String>,
+}
+
+/// The kind named by `?kind=`, else the first kind with problems.
+pub async fn view(
+    State(state): State<AppState>,
+    Query(query): Query<ProblemsQuery>,
+) -> Result<Response, AppError> {
     let sections = db::run(&state.db, sections).await?;
-    Ok(page(ProblemsPage { sections }))
+    let named = (query.kind.as_deref())
+        .and_then(|kind| sections.iter().position(|section| section.slug == kind));
+    let current = named
+        .or_else(|| {
+            sections
+                .iter()
+                .position(|section| !section.entries.is_empty())
+        })
+        .unwrap_or(0);
+    Ok(page(ProblemsPage { sections, current }))
 }
 
 /// Every section, in page order: tag problems, then file problems, then the
 /// layout, which needs the tags fixed first.
 fn sections(conn: &Connection) -> anyhow::Result<Vec<Section>> {
     let albums = albums(conn)?;
-    let section = |title, noun, entries| Section {
+    let section = |slug, title, noun, entries| Section {
+        slug,
         title,
         noun,
         note: None,
@@ -65,26 +96,43 @@ fn sections(conn: &Connection) -> anyhow::Result<Vec<Section>> {
         entries,
     };
     Ok(vec![
-        section("Missing fields", "album", missing_fields(&albums)),
         section(
+            "missing",
+            "Missing fields",
+            "album",
+            missing_fields(&albums),
+        ),
+        section(
+            "differing",
             "Album fields that differ across tracks",
             "album",
             differing_fields(&albums),
         ),
-        section("Malformed dates", "album", malformed_dates(conn)?),
-        section("Key spelling variants", "album", key_variants(&albums)),
+        section("dates", "Malformed dates", "album", malformed_dates(conn)?),
+        section(
+            "spelling",
+            "Key spelling variants",
+            "album",
+            key_variants(&albums),
+        ),
         Section {
             action: Some(("/covers", "Fix covers")),
-            ..section("Missing folder.jpg", "folder", missing_covers(conn)?)
+            ..section(
+                "covers",
+                "Missing folder.jpg",
+                "folder",
+                missing_covers(conn)?,
+            )
         },
         Section {
             action: Some(("/covers", "Fix covers")),
-            ..section("Embedded art", "album", embedded_art(conn)?)
+            ..section("art", "Embedded art", "album", embedded_art(conn)?)
         },
         Section {
             note: Some("Singles keep their paths, so they are not listed."),
             action: Some(("/moves", "Move all to layout")),
             ..section(
+                "paths",
                 "Paths that differ from the layout",
                 "album",
                 misplaced(&albums),
@@ -694,17 +742,28 @@ mod tests {
             .expect("fixture matches the schema");
         let (status, body) = request(&state, "GET", "/problems", "").await;
         assert_eq!(status, StatusCode::OK);
-        for summary in [
-            "Missing fields: 2 albums",
-            "Album fields that differ across tracks: 1 album",
-            "Malformed dates: 1 album",
-            "Key spelling variants: 1 album",
-            "Missing folder.jpg: 1 folder",
-            "Embedded art: 1 album",
-            "Paths that differ from the layout: 2 albums",
+        for (slug, title, count) in [
+            ("missing", "Missing fields", 2),
+            ("differing", "Album fields that differ across tracks", 1),
+            ("dates", "Malformed dates", 1),
+            ("spelling", "Key spelling variants", 1),
+            ("covers", "Missing folder.jpg", 1),
+            ("art", "Embedded art", 1),
+            ("paths", "Paths that differ from the layout", 2),
         ] {
-            assert!(body.contains(summary), "{summary} missing from {body}");
+            let link = format!(r#"href="/problems?kind={slug}""#);
+            let entry = format!("{title}<span>{count}</span>");
+            assert!(body.contains(&link), "{link} missing from {body}");
+            assert!(body.contains(&entry), "{entry} missing from {body}");
         }
+        // The first kind with problems shows first; another, when asked for.
+        assert!(body.contains("<h2>Missing fields</h2>"), "{body}");
         assert!(body.contains(r#"<a href="/albums/1">"#), "{body}");
+        let (_, body) = request(&state, "GET", "/problems?kind=paths", "").await;
+        assert!(
+            body.contains("<h2>Paths that differ from the layout</h2>"),
+            "{body}"
+        );
+        assert!(body.contains("Move all to layout"), "{body}");
     }
 }
