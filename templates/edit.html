@@ -69,4 +69,18 @@
   </details>
 
 </form>
+
+<script>
+  // Marks each field whose box no longer holds what it held when the page
+  // opened; putting the text back clears the mark. The box grows with its
+  // lines, up to the 8 the page opens with at most. Without script the
+  // preview still lists every change.
+  for (const box of document.querySelectorAll(".editor textarea")) {
+    const row = box.closest(".field-row");
+    box.addEventListener("input", () => {
+      row.classList.toggle("edited", box.value !== box.defaultValue);
+      box.rows = Math.min(8, Math.max(box.rows, box.value.split("\n").length));
+    });
+  }
+</script>
 {% endblock %}

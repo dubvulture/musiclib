@@ -7,6 +7,7 @@
     {{ row.label }}
     {%- if row.field.is_some() %} <small class="key">{{ row.key }}</small>{% endif %}
     {%- if row.locked && row.empty %} <span class="chip">Missing</span>{% endif %}
+    <span class="chip changed mark-edited">Changed</span>
     <span class="chip gone">Will be removed</span>
     {%- if let Some(why) = row.leftover %} <small>{{ why }}</small>{% endif %}
   </label>

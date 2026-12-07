@@ -964,6 +964,19 @@ tr.disc:has(> .check > :checked) td {
   margin-top: 4px;
 }
 
+/* "Changed" shows once the person edits the field's box. */
+.field-row .chip.mark-edited {
+  display: none;
+}
+
+.field-row.edited {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.field-row.edited .chip.mark-edited {
+  display: inline-block;
+}
+
 .chip.gone {
   display: none;
   background: var(--err-soft);
