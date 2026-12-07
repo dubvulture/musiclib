@@ -4,49 +4,69 @@
 {% block library %} aria-current="page"{% endblock %}
 
 {% block content %}
-<p>
-  {% if let Some(id) = album_id %}<a href="/albums/{{ id }}">{{ album }}</a>{% else %}{{ album }}{% endif %} ›
-  Edit tags
-</p>
-<h1>Edit tags</h1>
+<nav class="crumbs" aria-label="Breadcrumb">
+  {% if let Some(id) = album_id %}
+  <a class="back" href="/albums/{{ id }}" aria-label="Back to {{ album }}">{% include "icons/back.html" %}</a>
+  <a href="/albums/{{ id }}">{{ album }}</a>
+  {% else %}
+  <span>{{ album }}</span>
+  {% endif %}
+  <span aria-hidden="true">›</span><span aria-current="page">Edit tags</span>
+</nav>
 
-<details>
-  <summary>{{ files.len() }} track{{ files.len()|pluralize }}</summary>
-  <ul>
-    {% for file in files %}<li>{{ file.path }}</li>{% endfor %}
-  </ul>
-</details>
-
-<p>
-  One value per line, except in Lyrics and Comment. {{ MULTIPLE }} marks a field
-  the tracks disagree on: left as it is, each track keeps its own values.
-  Clear a field to remove it.
-</p>
-
-<form method="post" action="/edit/preview">
+<form method="post" action="/edit/preview" class="editor">
   {% for file in files %}
   <input type="hidden" name="file" value="{{ file.size }} {{ file.mtime }} {{ file.path }}">
   {% endfor %}
 
-  <div class="tag-fields">
-    {% for row in fields %}{% include "edit_row.html" %}{% endfor %}
+  <div class="page-head">
+    <hgroup>
+      <h1>Edit tags</h1>
+      <p>{{ files.len() }} track{{ files.len()|pluralize }} of {{ album }}</p>
+    </hgroup>
+    <button type="submit">Preview changes</button>
   </div>
 
-  {% if !extras.is_empty() %}
-  <h2>Extra keys</h2>
-  <p>Keys that are not canonical fields, kept as they are.</p>
-  <div class="tag-fields">
-    {% for row in extras %}{% include "edit_row.html" %}{% endfor %}
-  </div>
-  {% endif %}
-
-  <details>
-    <summary>Empty fields</summary>
-    <div class="tag-fields">
-      {% for row in empty_fields %}{% include "edit_row.html" %}{% endfor %}
-    </div>
+  <details class="files">
+    <summary>The {{ files.len() }} file{{ files.len()|pluralize }}</summary>
+    <ul>
+      {% for file in files %}<li>{{ file.path }}</li>{% endfor %}
+    </ul>
   </details>
 
-  <button type="submit">Preview changes</button>
+  <p class="help">
+    One value per line, except in Lyrics and Comment. {{ MULTIPLE }} marks a
+    field the tracks disagree on: left as it is, each track keeps its own
+    values. To remove a field from every track, clear it or press its bin.
+  </p>
+
+  <section class="panel">
+    <header>
+      <h2>Fields</h2>
+      <p class="lock-note">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        Needed by the folder layout: can be changed, not removed
+      </p>
+    </header>
+    {% for row in fields %}{% include "edit_row.html" %}{% endfor %}
+  </section>
+
+  {% if !extras.is_empty() %}
+  <section class="panel">
+    <header>
+      <div>
+        <h2>Other keys</h2>
+        <p>Keys that are not fields of the app, kept as they are unless removed.</p>
+      </div>
+    </header>
+    {% for row in extras %}{% include "edit_row.html" %}{% endfor %}
+  </section>
+  {% endif %}
+
+  <details class="panel">
+    <summary>Add a field <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></summary>
+    {% for row in empty_fields %}{% include "edit_row.html" %}{% endfor %}
+  </details>
+
 </form>
 {% endblock %}

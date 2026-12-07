@@ -104,6 +104,35 @@ pub fn album_paths(tracks: &[&Tags]) -> Result<Option<Vec<String>>, String> {
     Ok(Some(paths))
 }
 
+/// The fields the layout reads from `tracks`, by canonical name: an edit
+/// may change them but not remove them, or the album could not be placed.
+///
+/// The date the year comes from (the original date when a track has one),
+/// and the disc number and total only when the album spans discs. Singles
+/// keep their paths, so they need none.
+pub fn needed_fields(tracks: &[&Tags]) -> Vec<&'static str> {
+    let field = fields::named;
+    let is_single = tracks.iter().any(|tags| {
+        (tags.values(field("releasetype")).iter()).any(|kind| kind.eq_ignore_ascii_case("single"))
+    });
+    if is_single {
+        return Vec::new();
+    }
+    let mut needed = vec!["albumartist", "album", "title", "tracknumber"];
+    let has_original = tracks
+        .iter()
+        .any(|tags| tags.first(field("originaldate")).is_some());
+    needed.push(if has_original { "originaldate" } else { "date" });
+    let many_discs = tracks.iter().any(|tags| {
+        !matches!(nonzero(tags, field("discnumber")), "" | "1")
+            || !matches!(nonzero(tags, field("totaldiscs")), "" | "1")
+    });
+    if many_discs {
+        needed.extend(["discnumber", "totaldiscs"]);
+    }
+    needed
+}
+
 /// What `get` finds on every track, which must be the same on all of them.
 fn same<T: PartialEq>(
     tracks: &[&Tags],
@@ -216,6 +245,32 @@ mod tests {
 
     fn paths(tracks: &[Tags]) -> Result<Option<Vec<String>>, String> {
         album_paths(&tracks.iter().collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn needed_fields_follow_the_date_and_the_discs() {
+        let needed = |pairs: &[&[(&str, &str)]]| {
+            let tags: Vec<Tags> = pairs.iter().map(|pairs| Tags::from_pairs(pairs)).collect();
+            needed_fields(&tags.iter().collect::<Vec<_>>())
+        };
+        let base = ["albumartist", "album", "title", "tracknumber"];
+        assert_eq!(
+            needed(&[&[("DATE", "1997")]]),
+            [&base[..], &["date"]].concat()
+        );
+        assert_eq!(
+            needed(&[&[("DATE", "1997"), ("ORIGINALDATE", "1981")]]),
+            [&base[..], &["originaldate"]].concat()
+        );
+        assert_eq!(
+            needed(&[&[("DISCNUMBER", "1"), ("DISCTOTAL", "2")]]),
+            [&base[..], &["date", "discnumber", "totaldiscs"]].concat()
+        );
+        assert_eq!(
+            needed(&[&[("DISCNUMBER", "1"), ("DISCTOTAL", "1")]]).len(),
+            5
+        );
+        assert!(needed(&[&[("RELEASETYPE", "Single")]]).is_empty());
     }
 
     #[test]

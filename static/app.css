@@ -865,16 +865,210 @@ tr.disc:has(> .check > :checked) td {
   }
 }
 
-/* The tag editor: each field's label beside its box. */
-.tag-fields label {
-  display: grid;
-  grid-template-columns: 12rem 1fr;
-  gap: 1rem;
+/* A page's title with its main action on the right. */
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
 }
 
-.tag-fields textarea {
+.page-head hgroup {
+  margin: 0;
+}
+
+/* A white panel with a header row: a part of a page. */
+.panel {
+  margin-bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.panel > header,
+.panel > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+}
+
+.panel > header {
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.panel > summary {
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.panel[open] > summary {
+  margin: 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.panel > header h2,
+.panel > header p {
+  margin: 0;
+}
+
+.panel > header p {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The tag editor: label, box, then a lock or a remove button. */
+.help {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.files ul {
+  font-family: var(--mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.lock-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lock-note .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) 40px;
+  gap: 14px;
+  align-items: start;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.field-row:last-child {
+  border-bottom: 0;
+}
+
+.field-row > label:first-child {
+  margin: 0;
+  padding-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+.field-row small {
+  display: block;
+  font-weight: 400;
+}
+
+.field-row .key {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.field-row textarea {
   margin: 0;
   resize: vertical;
+}
+
+.field-row .chip {
+  display: inline-block;
+  margin-top: 4px;
+}
+
+.chip.gone {
+  display: none;
+  background: var(--err-soft);
+  color: var(--err);
+}
+
+.lock,
+.remove {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+  border-radius: var(--radius);
+  color: #9d9da6;
+}
+
+.remove {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.remove:hover {
+  background: var(--line-soft);
+  color: var(--ink);
+}
+
+.remove:has(:focus-visible) {
+  outline: 3px solid #fdba74;
+}
+
+/* The checkbox stays in the form and the tab order, unseen; the bin and
+   the undo arrow show its state. */
+.remove input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.remove .keep,
+.remove:has(:checked) .bin {
+  display: none;
+}
+
+.remove:has(:checked) .keep {
+  display: block;
+}
+
+.field-row:has(.remove :checked) {
+  background: #fafafa;
+}
+
+.field-row:has(.remove :checked) .chip.gone {
+  display: inline-block;
+}
+
+.field-row:has(.remove :checked) textarea {
+  border-style: dashed;
+  background: #f4f4f6;
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.form-end {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 700px) {
+  .field-row {
+    grid-template-columns: minmax(0, 1fr) 40px;
+  }
+
+  .field-row > label:first-child {
+    grid-column: 1 / -1;
+    padding: 0;
+  }
 }
 
 /* Values before and after a write keep their line breaks. */

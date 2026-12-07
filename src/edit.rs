@@ -26,7 +26,7 @@ use taglib::FieldChange;
 
 use crate::fields::{self, CanonicalField, Tags};
 use crate::scan::{self, OnDisk};
-use crate::{AppError, AppState, Notice, count, db, journal, notice, page, write};
+use crate::{AppError, AppState, Notice, count, db, journal, layout, notice, page, write};
 
 // ==============================================================================
 // The selected tracks, and the form's rows
@@ -35,6 +35,13 @@ use crate::{AppError, AppState, Notice, count, db, journal, notice, page, write}
 /// What the form shows where the selected tracks disagree. Left as it is, it
 /// changes nothing.
 const MULTIPLE: &str = "<multiple>";
+
+/// Keys the editor marks for removal up front, with why: left by other
+/// formats, they mean nothing in a FLAC file. The mark can be undone.
+const LEFTOVERS: &[(&str, &str)] = &[(
+    "ITUNSMPB",
+    "iTunes gapless data for an AAC encode: unused in FLAC",
+)];
 
 /// One selected file, as the index holds it.
 struct Track {
@@ -95,6 +102,10 @@ struct Row {
     text: String,
     /// No selected track has a value.
     empty: bool,
+    /// The layout needs it: it can be changed, not removed.
+    locked: bool,
+    /// Why the form starts with it marked for removal, for a leftover key.
+    leftover: Option<&'static str>,
 }
 
 impl Row {
@@ -110,6 +121,8 @@ impl Row {
             field,
             text: String::new(),
             empty: true,
+            locked: false,
+            leftover: None,
         };
         let mut texts: Vec<String> = (tracks.iter())
             .map(|track| row.values(track).join("\n"))
@@ -138,6 +151,14 @@ impl Row {
         (self.field).is_some_and(|field| matches!(field.name, "lyrics" | "comment"))
     }
 
+    /// The input's id: the key, with what an id cannot hold replaced.
+    fn id(&self) -> String {
+        let key: String = (self.key.chars())
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        format!("tag-{key}")
+    }
+
     /// Height of the input box: the text's lines, within reason.
     fn lines(&self) -> usize {
         self.text.lines().count().clamp(1, 8)
@@ -146,17 +167,24 @@ impl Row {
 
 /// Every canonical field, then every extra key that any of `tracks` holds.
 fn rows(tracks: &[Track]) -> Vec<Row> {
-    let fields =
-        (fields::FIELDS.iter()).map(|field| Row::new(tracks, field.key, field.label, Some(field)));
+    let tags: Vec<&Tags> = tracks.iter().map(|track| &track.tags).collect();
+    let needed = layout::needed_fields(&tags);
+    let fields = (fields::FIELDS.iter()).map(|field| Row {
+        locked: needed.contains(&field.name),
+        ..Row::new(tracks, field.key, field.label, Some(field))
+    });
     let mut extras: Vec<&str> = (tracks.iter())
         .flat_map(|track| track.tags.keys())
         .filter(|key| fields::field_for_key(key).is_none())
         .collect();
     extras.sort_unstable();
     extras.dedup();
-    let extras = extras
-        .into_iter()
-        .map(|key| Row::new(tracks, key, key, None));
+    let extras = extras.into_iter().map(|key| Row {
+        leftover: (LEFTOVERS.iter())
+            .find(|(leftover, _)| *leftover == key)
+            .map(|(_, why)| *why),
+        ..Row::new(tracks, key, key, None)
+    });
     fields.chain(extras).collect()
 }
 
@@ -176,6 +204,7 @@ impl Submission {
     pub fn parse(form: Vec<(String, String)>) -> Option<Self> {
         let mut files: Vec<OnDisk> = Vec::new();
         let mut texts = HashMap::new();
+        let mut removed = Vec::new();
         for (name, value) in form {
             if name == "file" {
                 // "size mtime path", as `edit.html` writes it.
@@ -188,7 +217,14 @@ impl Submission {
                 }
             } else if let Some(key) = name.strip_prefix("tag:") {
                 texts.insert(key.to_owned(), value);
+            } else if name == "remove" {
+                removed.push(value);
             }
+        }
+        // A key marked for removal goes, whatever its box holds: an empty
+        // text removes a key.
+        for key in removed {
+            texts.insert(key, String::new());
         }
         (!files.is_empty()).then_some(Self { files, texts })
     }
@@ -370,7 +406,8 @@ pub async fn form(
     let mut extras = Vec::new();
     let mut empty_fields = Vec::new();
     for row in rows(&tracks) {
-        match (row.field, row.empty) {
+        // A needed field shows even when empty, so its absence is seen.
+        match (row.field, row.empty && !row.locked) {
             (None, _) => extras.push(row),
             (Some(_), false) => fields.push(row),
             (Some(_), true) => empty_fields.push(row),
@@ -412,6 +449,22 @@ fn changed_since(paths: Vec<String>) -> Response {
     notice(StatusCode::CONFLICT, "Files changed", lines)
 }
 
+/// Refuses an edit that removes a field the layout needs; `None` if the
+/// edit keeps them all.
+fn removes_needed(edits: &[Edit]) -> Option<Response> {
+    let labels: Vec<&str> = (edits.iter())
+        .filter(|edit| edit.row.locked && edit.values.is_empty())
+        .map(|edit| edit.row.label.as_str())
+        .collect();
+    (!labels.is_empty()).then(|| {
+        let line = format!(
+            "The folder layout needs {}: change it rather than remove it.",
+            labels.join(", ")
+        );
+        notice(StatusCode::BAD_REQUEST, "Needed by the layout", vec![line])
+    })
+}
+
 /// Every change the form makes, per file, before anything is written.
 pub async fn preview(
     State(state): State<AppState>,
@@ -427,6 +480,9 @@ pub async fn preview(
         };
         let rows = rows(&tracks);
         let edits = edits(&rows, &submission.texts);
+        if let Some(refusal) = removes_needed(&edits) {
+            return Ok(refusal);
+        }
         let plans = plan(&tracks, &edits);
         let texts = (edits.iter())
             .map(|edit| (edit.row.key.clone(), edit.text.clone()))
@@ -461,7 +517,11 @@ pub async fn write(
         }
 
         let rows = rows(&tracks);
-        let plans = plan(&tracks, &edits(&rows, &submission.texts));
+        let edits = edits(&rows, &submission.texts);
+        if let Some(refusal) = removes_needed(&edits) {
+            return Ok(refusal);
+        }
+        let plans = plan(&tracks, &edits);
         if plans.is_empty() {
             let lines = vec!["Every track already has these values.".to_owned()];
             return Ok(notice(StatusCode::OK, "Nothing to write", lines));
@@ -703,6 +763,49 @@ mod tests {
             }
         }
         lines
+    }
+
+    #[test]
+    fn a_remove_box_removes_its_key_unless_the_layout_needs_it() {
+        let tracks = [track(
+            "1.flac",
+            &[
+                ("ALBUMARTIST", "Igevohatu"),
+                ("ALBUM", "YB Kulapeni"),
+                ("DATE", "1997"),
+                ("TITLE", "Zesafe"),
+                ("TRACKNUMBER", "1"),
+                ("COMMENT", "Rip"),
+                ("iTunSMPB", " 00000000 00000840 000001C0"),
+            ],
+        )];
+        let rows = rows(&tracks);
+        let row = |key: &str| rows.iter().find(|row| row.key == key).expect("row exists");
+        assert!(row("ALBUMARTIST").locked && !row("COMMENT").locked);
+        assert!(row("ITUNSMPB").leftover.is_some() && row("COMMENT").leftover.is_none());
+
+        let form = |pairs: &[(&str, &str)]| {
+            let mut form = vec![("file".to_owned(), "0 0 1.flac".to_owned())];
+            form.extend(
+                pairs
+                    .iter()
+                    .map(|(name, value)| (name.to_string(), value.to_string())),
+            );
+            Submission::parse(form).expect("form parses")
+        };
+        // A ticked box removes its key, whatever its text says.
+        let submission = form(&[("tag:COMMENT", "Rip"), ("remove", "COMMENT")]);
+        let comment = edits(&rows, &submission.texts);
+        assert!(
+            matches!(&comment[..], [edit] if edit.row.key == "COMMENT" && edit.values.is_empty())
+        );
+        assert!(removes_needed(&comment).is_none());
+        // A needed field may change, but not go, by its box or by clearing it.
+        for pairs in [&[("remove", "ALBUMARTIST")][..], &[("tag:ALBUMARTIST", "")]] {
+            assert!(removes_needed(&edits(&rows, &form(pairs).texts)).is_some());
+        }
+        let renamed = form(&[("tag:ALBUMARTIST", "Igevohatu & Friends")]);
+        assert!(removes_needed(&edits(&rows, &renamed.texts)).is_none());
     }
 
     #[test]

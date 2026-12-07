@@ -1,7 +1,28 @@
-{#- The newline after the textarea's tag is dropped by the browser, so a value
-    starting with a line break keeps it. #}
-<label>
-  <span>{{ row.label }}{% if row.field.is_some() %}<br><small>{{ row.key }}</small>{% endif %}</span>
-  <textarea name="tag:{{ row.key }}" rows="{{ row.lines() }}">
+{#- One field: its label, its box, and a lock or a remove button. The newline
+    after the textarea's tag is dropped by the browser, so a value starting
+    with a line break keeps it. The remove button is a checkbox, styled as a
+    bin, so it works without script. #}
+<div class="field-row">
+  <label for="{{ row.id() }}">
+    {{ row.label }}
+    {%- if row.field.is_some() %} <small class="key">{{ row.key }}</small>{% endif %}
+    {%- if row.locked && row.empty %} <span class="chip">Missing</span>{% endif %}
+    <span class="chip gone">Will be removed</span>
+    {%- if let Some(why) = row.leftover %} <small>{{ why }}</small>{% endif %}
+  </label>
+  <textarea id="{{ row.id() }}" name="tag:{{ row.key }}" rows="{{ row.lines() }}"
+            {%- if row.locked && row.empty %} placeholder="Needed by the folder layout"{% endif %}>
 {{ row.text }}</textarea>
-</label>
+  {% if row.locked %}
+  <span class="lock" title="Needed by the folder layout: it can be changed, not removed">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+  </span>
+  {% else if !row.empty %}
+  <label class="remove" title="Remove from every track">
+    <input type="checkbox" name="remove" value="{{ row.key }}"{% if row.leftover.is_some() %} checked{% endif %}>
+    <svg class="icon bin" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
+    <svg class="icon keep" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>
+    <span class="visually-hidden">Remove {{ row.label }}</span>
+  </label>
+  {% endif %}
+</div>
