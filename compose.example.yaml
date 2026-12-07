@@ -1,21 +1,9 @@
-# The app on the NAS, pulled from a private GitHub registry: the NAS needs
-# only this file, .env and the data folder, never the sources. The README
-# shows how the PC builds and pushes the image. On the NAS, log in once with
-# a token that can read packages:
-#
-#   docker login ghcr.io -u <account>
-#
-# Copy .env.example to .env and fill it in, set the image's account and the
-# music paths below, then, for the first start and for each update:
-#
-#   docker compose pull && docker compose up -d
-#
 # The music folders must exist and belong to PUID:PGID: the app does not
 # change their owner. Create the mirrors folder before the first start, or
 # Docker creates it owned by root and no mirror can be made in it.
 services:
   musiclib:
-    image: ghcr.io/your-github-account/musiclib:latest   # the account in lower case
+    image: ghcr.io/dubvulture/musiclib:latest
     platform: linux/amd64
     # An init process as PID 1 passes on `docker stop` and reaps the
     # processes the app starts.

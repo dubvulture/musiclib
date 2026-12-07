@@ -303,7 +303,7 @@ Multi-stage Dockerfile, `linux/amd64`:
 - **Runtime:** `alpine:3.25` + `taglib`, `fdkaac`, `flac`, `sox`, `tzdata` and `setpriv`. Its `sox` is the original 14.4.2; the development machine has the `sox_ng` fork.
 - **Entrypoint:** a shell script that starts as root, hands `/data` to `PUID`/`PGID` (default 1000), as Docker creates it as root when missing, then drops to them via `setpriv` and execs the app. Neither the contents of `/data` nor the music folders change owner, as linuxserver.io images leave theirs: the NAS sets it, so the mirrors folder must exist before the first start.
 - **Time zone:** `TZ`, with `tzdata` in the image, as linuxserver.io images do; the history shows times in it. Without `TZ`, UTC.
-- **Distribution:** the PC builds the image and pushes it to a private GHCR package; the NAS pulls it. The NAS needs only `compose.yaml`, `.env` and `data/`, and never compiles.
+- **Distribution:** GitHub Actions tests each push, then builds the image and pushes it to the repository's GHCR package (`latest` for `main`, the version for a `v*` tag); the NAS pulls it. The NAS needs only `compose.yaml`, `.env` and `data/`, and never compiles.
 - **Hardening:** every capability dropped but `CHOWN`, `SETUID` and `SETGID`, which the entrypoint needs; `no-new-privileges`; a read-only root with `/tmp` in memory.
 - **Network:** LAN only, plain HTTP on port 8080. Access from outside would need HTTPS (the Synology reverse proxy), a `Secure` cookie and login throttling first.
 - **CPU:** encodes run at normal priority; `WORKERS` is the only control.

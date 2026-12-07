@@ -26,18 +26,14 @@ Open `http://<host>:8080` and log in.
 
 ## Install
 
-On an amd64 PC, build the image and push it to GitHub's registry, which
-keeps it private:
+GitHub Actions builds the image on each push to `main` and pushes it to
+the repository's registry as `ghcr.io/dubvulture/musiclib:latest`; a tag
+such as `v0.1.0` also publishes `0.1.0`.
 
-```sh
-docker login ghcr.io -u <account>   # classic token with write:packages
-docker build --platform linux/amd64 -t ghcr.io/<account>/musiclib .
-docker push ghcr.io/<account>/musiclib
-```
-
-On the NAS, put [`compose.yaml`](compose.yaml) in a folder with `.env`
-(from [`.env.example`](.env.example)). Set the image account, music
-folders, `PUID`/`PGID` and `TZ` in `compose.yaml`, and create the
+Copy [`compose.example.yaml`](compose.example.yaml) to `compose.yaml`
+in a folder with `.env` (from
+[`.env.example`](.env.example)). Set the music folders, `PUID`/`PGID`
+and `TZ` in `compose.yaml`, and create the
 mirrors folder. Then, to start and after each push:
 
 ```sh

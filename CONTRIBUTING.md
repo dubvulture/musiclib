@@ -21,9 +21,13 @@ far, and what is left for later.
 ## Checks
 
 ```sh
-cargo clippy --workspace --all-targets
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
+
+CI runs the same on Alpine 3.25, the image's base, as Ubuntu's runners
+ship TagLib 1 (`.github/workflows/image.yml`).
 
 Tests write only under `target/`. Without the LFS clips, the tests that
 read them fail rather than skip.
@@ -39,7 +43,7 @@ read them fail rather than skip.
 - `testdata/`: the synthetic clips (Git LFS), the script that makes them,
   and the fixtures of the browser's tests.
 - `docs/PLAN.md`: the design.
-- `Dockerfile`, `compose.yaml`, `docker/`: the image and its deployment.
+- `Dockerfile`, `compose.example.yaml`, `docker/`: the image and its deployment.
 
 ## Commits
 
