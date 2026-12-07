@@ -1,0 +1,9 @@
+{#- The albums a run cannot handle yet (`blocked`), each with why. #}
+  <ul class="entries">
+    {% for album in blocked %}
+    <li>
+      <a href="/albums/{{ album.album_id }}">{{ album.name }}</a>
+      <div class="chips"><span class="chip err">{{ album.reason }}</span></div>
+    </li>
+    {% endfor %}
+  </ul>

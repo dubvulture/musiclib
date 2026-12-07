@@ -1,0 +1,8 @@
+{#- A path before and after, for the `change` in scope: what differs is struck
+    out on grey before and marked in orange after. #}
+<dl class="path-change">
+  <dt>From</dt>
+  <dd>{{ change.start }}<span class="old">{{ change.old }}</span>{{ change.end }}</dd>
+  <dt>To</dt>
+  <dd>{{ change.start }}<span class="new">{{ change.new }}</span>{{ change.end }}</dd>
+</dl>

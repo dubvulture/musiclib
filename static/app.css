@@ -788,57 +788,10 @@ tr.disc:has(> .check > :checked) td {
   color: var(--accent-ink);
 }
 
-.kind {
+.split > .panel {
   flex: 999 1 560px;
   min-width: 0;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-
-.kind header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--line-soft);
-}
-
-.kind h2,
-.kind header p {
   margin: 0;
-}
-
-.kind header p {
-  color: var(--muted);
-  font-size: 14px;
-}
-
-.kind ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.kind li {
-  padding: 12px 18px;
-  border-bottom: 1px solid var(--line-soft);
-}
-
-.kind li:last-child {
-  border-bottom: 0;
-}
-
-.kind li > a {
-  color: var(--ink);
-  font-weight: 500;
-  text-decoration: none;
-}
-
-.kind li > a:hover {
-  text-decoration: underline;
 }
 
 .chips {
@@ -1093,6 +1046,7 @@ tr.disc:has(> .check > :checked) td {
   font-weight: 500;
 }
 
+.chip.err,
 .chip.removed {
   background: var(--err-soft);
   color: var(--err);
@@ -1165,6 +1119,67 @@ tr.disc:has(> .check > :checked) td {
 
 .paths li {
   padding: 2px 0;
+}
+
+/* A path before and after a move. An empty part shows nothing. */
+.path-change {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 8px 12px;
+  margin: 0;
+  padding: 14px 18px;
+  font-family: var(--mono);
+  font-size: 14px;
+}
+
+.path-change dt {
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.path-change dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.path-change .old:empty,
+.path-change .new:empty {
+  display: none;
+}
+
+a.small,
+button.small {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 14px;
+}
+
+/* A list of albums in a panel, each with chips under its name. */
+.entries {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entries li {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.entries li:last-child {
+  border-bottom: 0;
+}
+
+.entries li > a {
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.entries li > a:hover {
+  text-decoration: underline;
 }
 
 /* Values before and after a write keep their line breaks. */

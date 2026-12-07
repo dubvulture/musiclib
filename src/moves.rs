@@ -57,6 +57,84 @@ struct AlbumMoves {
     moves: Vec<Move>,
 }
 
+impl AlbumMoves {
+    /// The renames that move a whole folder's files, keeping their names,
+    /// each folder once with the names that move along.
+    fn folder_moves(&self) -> Vec<FolderMove> {
+        let mut folders: Vec<FolderMove> = Vec::new();
+        for m in &self.moves {
+            let (Some((from_dir, from_name)), Some((to_dir, to_name))) =
+                (m.from.rsplit_once('/'), m.to.rsplit_once('/'))
+            else {
+                continue;
+            };
+            if from_name != to_name {
+                continue;
+            }
+            let name = from_name.to_owned();
+            match (folders.iter_mut()).find(|folder| folder.from == from_dir && folder.to == to_dir)
+            {
+                Some(folder) => folder.names.push(name),
+                None => folders.push(FolderMove {
+                    from: from_dir.to_owned(),
+                    to: to_dir.to_owned(),
+                    change: PathChange::new(from_dir, to_dir),
+                    names: vec![name],
+                }),
+            }
+        }
+        folders
+    }
+
+    /// The renames that change a file's own name, each shown on its own.
+    fn renames(&self) -> Vec<PathChange> {
+        (self.moves.iter())
+            .filter(|m| {
+                (m.from.rsplit_once('/').map(|(_, name)| name))
+                    != (m.to.rsplit_once('/').map(|(_, name)| name))
+            })
+            .map(|m| PathChange::new(&m.from, &m.to))
+            .collect()
+    }
+}
+
+/// Files that move from one folder to another under the same names.
+struct FolderMove {
+    from: String,
+    to: String,
+    change: PathChange,
+    names: Vec<String>,
+}
+
+/// A path before and after a move, split around what changes: the common
+/// start and end show plain, the middle is highlighted.
+struct PathChange {
+    start: String,
+    old: String,
+    new: String,
+    end: String,
+}
+
+impl PathChange {
+    fn new(from: &str, to: &str) -> Self {
+        let common = |a: &mut dyn Iterator<Item = char>, b: &mut dyn Iterator<Item = char>| {
+            a.zip(b)
+                .take_while(|(a, b)| a == b)
+                .map(|(a, _)| a.len_utf8())
+                .sum::<usize>()
+        };
+        let start = common(&mut from.chars(), &mut to.chars());
+        let (from_rest, to_rest) = (&from[start..], &to[start..]);
+        let end = common(&mut from_rest.chars().rev(), &mut to_rest.chars().rev());
+        PathChange {
+            start: from[..start].to_owned(),
+            old: from_rest[..from_rest.len() - end].to_owned(),
+            new: to_rest[..to_rest.len() - end].to_owned(),
+            end: from_rest[from_rest.len() - end..].to_owned(),
+        }
+    }
+}
+
 /// An album a run cannot handle yet, and why. The cover fixes use it too.
 pub(crate) struct Blocked {
     pub(crate) album_id: i64,
@@ -562,6 +640,27 @@ mod tests {
     }
 
     #[test]
+    fn a_path_change_highlights_only_what_differs() {
+        let parts = |from: &str, to: &str| {
+            let change = PathChange::new(from, to);
+            [change.start, change.old, change.new, change.end]
+        };
+        assert_eq!(
+            parts(
+                "Ebehi Hoho/2018 - Ogeb",
+                "Ebehi Hoho & Uhe Etin/2018 - Ogeb"
+            ),
+            ["Ebehi Hoho", "", " & Uhe Etin", "/2018 - Ogeb"]
+        );
+        assert_eq!(
+            parts("Lisobu/Notehon & LIh/2009 - Mozu", "Lisobu/2009 - Mozu"),
+            ["Lisobu/", "Notehon & LIh/", "", "2009 - Mozu"]
+        );
+        // Multi-byte characters split whole.
+        assert_eq!(parts("Zesupië", "Zesupiè"), ["Zesupi", "ë", "è", ""]);
+    }
+
+    #[test]
     fn renames_wait_for_their_target_to_be_freed() {
         let ordered = in_order(renames(&[("01.flac", "02.flac"), ("02.flac", "03.flac")]))
             .expect("a chain has an order");
@@ -622,8 +721,8 @@ mod tests {
         assert!(page.contains("Move 6 albums"), "{page}");
         assert!(page.contains("4 albums cannot move yet"), "{page}");
         assert!(
-            page.contains("<td>Ebehi Hoho/2011 - Iteko ufu Nohavo/Scans</td>"),
-            "{page}"
+            page.contains("<li>Scans</li>"),
+            "moves with its album: {page}"
         );
         let form = run_form(&page);
 

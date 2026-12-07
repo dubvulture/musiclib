@@ -21,7 +21,7 @@
   </nav>
 
   {% let section = self.current() %}
-  <section class="kind">
+  <section class="panel">
     <header>
       <div>
         <h2>{{ section.title }}</h2>
@@ -35,7 +35,7 @@
       {% if !section.entries.is_empty() %}<a href="{{ href }}" role="button">{{ label }}</a>{% endif %}
       {% endif %}
     </header>
-    <ul>
+    <ul class="entries">
       {% for entry in section.entries %}
       <li>
         {% if let Some(id) = entry.album_id %}<a href="/albums/{{ id }}">{{ entry.name }}</a>{% else %}<span>{{ entry.name }}</span>{% endif %}
