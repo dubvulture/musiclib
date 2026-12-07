@@ -4,38 +4,70 @@
 {% block mirrors %} aria-current="page"{% endblock %}
 
 {% block content %}
-<h1>Mirror sync</h1>
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a class="back" href="/targets" aria-label="Back to Mirrors">{% include "icons/back.html" %}</a>
+  <a href="/targets">Mirrors</a><span aria-hidden="true">›</span><span aria-current="page">Mirror sync</span>
+</nav>
 {# As on the scan page: htmx polls while the sync runs, and a finished sync
    renders #sync without the trigger, which stops the polling. #}
 <section id="sync"{% if running() %} hx-get="/sync" hx-trigger="every 1s" hx-select="#sync" hx-swap="outerHTML"{% endif %}>
   {% match state %}
   {% when SyncState::Idle %}
+  <h1>Mirror sync</h1>
   <p>No sync since the app started.</p>
   {% when SyncState::Running with { target, done, total } %}
-  <p>Syncing <code>{{ target }}</code>: {{ done }} of {{ total }}.</p>
+  <div class="page-head">
+    <hgroup>
+      <h1>Syncing {{ target }}</h1>
+      <p>{{ done }} of {{ total }} done. Leaving this page does not stop it.</p>
+    </hgroup>
+  </div>
   <progress value="{{ done }}" max="{{ total }}"></progress>
   {% when SyncState::Done with { target, summary } %}
-  <p>
-    Synced <code>{{ target }}</code>: {{ summary.encoded }} encoded,
-    {{ summary.retagged }} retagged, {{ summary.moved }} moved,
-    {{ summary.covers }} folder.jpg copied and {{ summary.deleted }} deleted, in
-    {% if summary.seconds < 1.0 %}under a second{% else %}{{ "{:.1}"|format(summary.seconds) }} s{% endif %}.
-    {% if summary.pruned > 0 %}{{ summary.pruned }} earlier setting{{ summary.pruned|pluralize }} no file uses left the history.{% endif %}
-  </p>
+  <div class="page-head">
+    <div class="result">
+      {% let ok = summary.failures.is_empty() %}{% include "result_mark.html" %}
+      <hgroup>
+        {% if summary.failures.is_empty() %}
+        <h1>{{ target }} is in sync</h1>
+        {% else %}
+        <h1>{{ target }} synced, {{ summary.failures.len() }} file{{ summary.failures.len()|pluralize }} failed</h1>
+        {% endif %}
+        {# A sync under a second says so, rather than "0.0 s". #}
+        <p>
+          Finished in {% if summary.seconds < 1.0 %}under a second{% else %}{{ "{:.1}"|format(summary.seconds) }} s{% endif %}.
+          {%- if summary.pruned > 0 %} {{ summary.pruned }} earlier setting{{ summary.pruned|pluralize }} no file uses left the history.{% endif %}
+        </p>
+      </hgroup>
+    </div>
+    <a href="/targets" role="button" class="quiet">
+      {% include "icons/back.html" %}
+      Back to Mirrors
+    </a>
+  </div>
+  <section class="panel plan">
+    <dl class="counts">
+      <div{% if summary.encoded == 0 %} class="zero"{% endif %}><dt><i class="swatch encode"></i>Encoded</dt><dd>{{ summary.encoded }}</dd></div>
+      <div{% if summary.retagged == 0 %} class="zero"{% endif %}><dt><i class="swatch retag"></i>Retagged</dt><dd>{{ summary.retagged }}</dd></div>
+      <div{% if summary.moved == 0 %} class="zero"{% endif %}><dt><i class="swatch move"></i>Moved</dt><dd>{{ summary.moved }}</dd></div>
+      <div{% if summary.covers == 0 %} class="zero"{% endif %}><dt>folder.jpg copied</dt><dd>{{ summary.covers }}</dd></div>
+      <div{% if summary.deleted == 0 %} class="zero"{% endif %}><dt>Deleted</dt><dd>{{ summary.deleted }}</dd></div>
+    </dl>
+  </section>
     {% if !summary.failures.is_empty() %}
-  <details open>
-    {% let count = summary.failures.len() %}
+  {% let count = summary.failures.len() %}
+  <details class="panel" open>
     <summary>{{ count }} file{{ count|pluralize }} failed; the next sync tries {{ count|pluralize("it", "them") }} again</summary>
-    <ul>
+    <ul class="paths">
       {% for (path, reason) in summary.failures %}
-      <li><code>{{ path }}</code>: {{ reason }}</li>
+      <li>{{ path }} <span class="muted">{{ reason }}</span></li>
       {% endfor %}
     </ul>
   </details>
     {% endif %}
   {% when SyncState::Failed with { target, error } %}
-  <p>The sync of <code>{{ target }}</code> stopped: {{ error }}</p>
+  <h1>The sync of {{ target }} stopped</h1>
+  <p>{{ error }}</p>
   {% endmatch %}
 </section>
-<p><a href="/targets">Mirrors</a></p>
 {% endblock %}

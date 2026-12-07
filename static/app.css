@@ -1323,6 +1323,41 @@ button.small {
   font: inherit;
 }
 
+/* The outcome of a run: a round mark beside the title. */
+.result {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.result hgroup {
+  margin: 0;
+}
+
+.result-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.result-icon .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.result-icon.ok {
+  background: #e5f3eb;
+  color: #1d6b45;
+}
+
+.result-icon.failed {
+  background: var(--err-soft);
+  color: var(--err);
+}
+
 /* Values before and after a write keep their line breaks. */
 .diff td {
   white-space: pre-line;

@@ -943,7 +943,7 @@ mod tests {
         }
         let (status, page) = request(&state, "GET", "/sync", "").await;
         assert_eq!(status, StatusCode::OK);
-        assert!(page.contains("4 encoded"), "{page}");
+        assert!(page.contains("Encoded</dt><dd>4</dd>"), "{page}");
         assert!(
             !page.contains("hx-trigger"),
             "a finished sync stops the polling"

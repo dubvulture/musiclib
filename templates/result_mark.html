@@ -1,0 +1,2 @@
+{#- The outcome of a run, for `ok` in scope: a tick, else a warning sign. -#}
+{% if ok %}<span class="result-icon ok"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span>{% else %}<span class="result-icon failed"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17v.5"/></svg></span>{% endif %}
