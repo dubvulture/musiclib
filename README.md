@@ -18,8 +18,9 @@ a tag editor leaves to you:
   `Album Artist/Year - Album/[Disc N/]NN - Title.flac`, with the cover
   in `folder.jpg` rather than embedded in the tracks.
 - **Mirrors that keep up.** A mirror is an AAC copy of the library (FDK
-  AAC, gapless). A sync encodes only new or changed audio; tag edits and
-  moves reach the copies without encoding again.
+  AAC, gapless, turned down 1 dB so loud masters do not clip). A sync
+  encodes only new or changed audio; tag edits and moves reach the copies
+  without encoding again.
 
 > [!WARNING]
 > Early: version 0.1. One admin account, home network only: plain HTTP

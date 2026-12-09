@@ -36,6 +36,13 @@ pub struct Profile {
     pub args: Vec<String>,
     /// The mirror files' extension, without the dot.
     pub extension: String,
+    /// A volume change before encoding, in whole dB. Loud masters peak near
+    /// full scale, and AAC encoding overshoots them: a cut leaves room, so
+    /// players that decode in fixed point do not clip. Left out of the hash
+    /// when unset, so profiles from before it keep theirs.
+    // TODO: fractions of a dB, should a preset ever want them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gain: Option<i32>,
 }
 
 impl Profile {
@@ -286,10 +293,14 @@ fn run_encoder(
 
     // `libfdk-aac` takes only 16-bit samples, and higher rates spend its bits
     // on what no one hears: deeper sources are dithered to 16 bits, faster
-    // ones resampled to 48 kHz.
-    if audio.bits > 16 || audio.sample_rate > 48_000 {
+    // ones resampled to 48 kHz. The profile's gain is applied first, on the
+    // full-resolution audio; `sox` dithers the result to 16 bits.
+    if audio.bits > 16 || audio.sample_rate > 48_000 || profile.gain.is_some() {
         let mut sox = Command::new("sox");
         sox.args(["-t", "wav", "-", "-t", "wav", "-b", "16", "-"]);
+        if let Some(gain) = profile.gain {
+            sox.args(["gain".to_owned(), gain.to_string()]);
+        }
         if audio.sample_rate > 48_000 {
             sox.args(["rate", "-v", "48k"]);
         }
@@ -360,6 +371,7 @@ mod tests {
                 .map(str::to_owned)
                 .to_vec(),
             extension: "m4a".to_owned(),
+            gain: None,
         }
     }
 
@@ -513,6 +525,49 @@ mod tests {
             files(&folder),
             ["frame.flac", "frame.m4a", "md5.flac", "md5.m4a"]
         );
+    }
+
+    /// The loudest sample of the audio in `path`, in dB below full scale,
+    /// as `ffmpeg`'s volumedetect reports it.
+    fn peak(path: &Path) -> f64 {
+        let output = Command::new("ffmpeg")
+            .args(["-hide_banner", "-nostats", "-i"])
+            .arg(path)
+            .args(["-af", "volumedetect", "-f", "null", "-"])
+            .output()
+            .expect("ffmpeg runs");
+        let log = String::from_utf8_lossy(&output.stderr);
+        let line = (log.lines())
+            .find_map(|line| line.split("max_volume: ").nth(1))
+            .unwrap_or_else(|| panic!("no max_volume in {log}"));
+        line.trim_end_matches(" dB")
+            .parse()
+            .expect("a number of dB")
+    }
+
+    #[test]
+    fn a_gain_turns_the_mirror_down() {
+        // A loud tone: the test clip is too quiet for the cut to show above
+        // the dither and the encoder's noise.
+        let folder = crate::test_support::scratch("mirror", "gain");
+        let loud = folder.join("loud.flac");
+        let made = Command::new("sox")
+            .args(["-n", "-r", "44100", "-b", "16", "-c", "2"])
+            .arg(&loud)
+            .args(["synth", "2", "sine", "1000", "gain", "-3"])
+            .status()
+            .expect("sox runs: install sox");
+        assert!(made.success());
+        let (plain, cut) = (folder.join("plain.m4a"), folder.join("cut.m4a"));
+        encode(&loud, &profile(), &plain).expect("encodes");
+        let quieter = Profile {
+            gain: Some(-6),
+            ..profile()
+        };
+        encode(&loud, &quieter, &cut).expect("encodes");
+        let drop = peak(&plain) - peak(&cut);
+        assert!((5.5..6.5).contains(&drop), "the peak fell by {drop} dB");
+        assert_ne!(profile().hash(), quieter.hash());
     }
 
     #[test]

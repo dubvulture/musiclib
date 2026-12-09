@@ -44,7 +44,7 @@ Constraints for now:
 | Styling | One hand-written stylesheet, `static/app.css`; no framework. Geist and Geist Mono, vendored. |
 | Auth | Signed cookie (`axum-extra` `SignedCookieJar`), key derived from `SECRET_KEY` + `ADMIN_PASSWORD`. No session store. |
 | Jobs | In-memory queue, tokio workers limited by `WORKERS` (default = CPU cores − 1). |
-| Transcode | `flac -dc` piped into `fdkaac`; `sox` in between for sources above 48 kHz or 16 bits. |
+| Transcode | `flac -dc` piped into `fdkaac`, through `sox` for the 1 dB headroom cut and for sources above 48 kHz or 16 bits. |
 | UI | English. |
 | Repo | Local git, test data in Git LFS. Ignored: `data/`, `target/`, `.scratch/`, `testdata-albums.txt`. |
 | Dev only | Python + `mutagen` via `uv`, for test data. Caches go to `.scratch/`. |
@@ -117,6 +117,7 @@ Rejected:
 
    - Gapless playback: the encoder adds silence before and after the audio (about 50 ms in all). `-G 2` records it both as `iTunSMPB`, which Apple's and Android's players read, and as an MP4 edit list, which `ffmpeg`-based players and browsers read, so every player trims it.
    - `flac` checks the audio MD5 while decoding and exits non-zero on a mismatch: the encode fails and its output is deleted.
+   - Headroom: every preset turns the audio down 1 dB in `sox` before encoding (`gain -1`), as loud masters overshoot full scale once encoded and clip in players that decode in fixed point. It is the profile's `gain`; a manifest from before it is upgraded when read, so its next sync re-encodes every file.
    - Hi-res sources: above 48 kHz or 16 bits, `sox` sits in between. It resamples to 48 kHz (`rate -v 48k`, only above 48 kHz) and dithers to 16 bits, the only sample size `libfdk-aac` takes:
 
      ```
@@ -265,7 +266,6 @@ Each step ends with its tests passing.
 - Opus/MP3 profiles.
 - A page to add and edit encoder presets.
 - Removing a target from the targets page. Until then, deleting its `.musiclib.toml` stops syncing it, and the folder shows as unmanaged.
-- Clipping: loud masters can decode above full scale after AAC encoding. A small gain cut before encoding, or ReplayGain tags, would prevent it.
 - MusicBrainz lookup.
 
 **Out of scope:**

@@ -47,9 +47,14 @@ impl Preset {
             encoder: "fdkaac".to_owned(),
             args: self.args.iter().map(|&arg| arg.to_owned()).collect(),
             extension: "m4a".to_owned(),
+            gain: Some(HEADROOM_DB),
         }
     }
 }
+
+/// The cut every preset makes before encoding, against clipping: see
+/// `Profile::gain`. 1 dB covers the overshoot of most loud masters.
+pub const HEADROOM_DB: i32 = -1;
 
 /// The presets, the default first. Each keeps the full 20 kHz band, which
 /// `fdkaac` cuts lower unless told, and writes gapless info both ways (see
@@ -126,6 +131,18 @@ pub(crate) fn read_manifest(folder: &Path) -> anyhow::Result<Manifest> {
         "the manifest is version {}, which this app does not know",
         manifest.version
     );
+    // Targets made before presets had a gain get it, so their next sync
+    // re-encodes every file with the headroom. The old settings go to the
+    // history, as for any change; the manifest on disk follows at its next
+    // write, and until then each read upgrades it the same way.
+    let mut manifest = manifest;
+    if manifest.profile.gain.is_none() {
+        let upgraded = Profile {
+            gain: Some(HEADROOM_DB),
+            ..manifest.profile.clone()
+        };
+        manifest.set_profile(upgraded);
+    }
     Ok(manifest)
 }
 
@@ -445,6 +462,25 @@ mod tests {
 
     fn manifest(name: &str, preset: usize) -> Manifest {
         Manifest::new(name.to_owned(), PRESETS[preset].profile())
+    }
+
+    #[test]
+    fn a_manifest_without_gain_gains_the_headroom() {
+        let folder = scratch("targets", "headroom");
+        let old = Profile {
+            gain: None,
+            ..PRESETS[0].profile()
+        };
+        let text =
+            toml::to_string(&Manifest::new("Phone".to_owned(), old.clone())).expect("serializes");
+        assert!(!text.contains("gain"), "{text}");
+        fs::write(folder.join(MANIFEST), text).expect("writable");
+
+        let manifest = read_manifest(&folder).expect("readable");
+        assert_eq!(manifest.profile, PRESETS[0].profile());
+        assert_eq!(manifest.profile.gain, Some(HEADROOM_DB));
+        // The old settings stay readable, under the hash their files name.
+        assert_eq!(manifest.history.get(&old.hash()), Some(&old));
     }
 
     #[test]
