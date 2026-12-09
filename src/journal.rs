@@ -120,17 +120,30 @@ pub fn as_previewed(library: &Path, named: &[OnDisk], planned: &[&OnDisk]) -> bo
 }
 
 pub fn start_batch(db: &db::Db, summary: &str) -> anyhow::Result<i64> {
-    db::lock(db)
+    let batch = db::lock(db)
         .query_row(
             "INSERT INTO batches (created_at, summary) VALUES (?1, ?2) RETURNING id",
             params![auth::now() as i64, summary],
             |row| row.get(0),
         )
-        .context("start a batch in the journal")
+        .context("start a batch in the journal")?;
+    tracing::info!(batch, "{summary}");
+    Ok(batch)
 }
 
-/// Drops `batch` if it recorded nothing, as when its first file failed.
-pub fn drop_if_empty(db: &db::Db, batch: i64) -> anyhow::Result<()> {
+/// Logs how `batch` ended, `done` of `of` files, and drops it if it recorded
+/// nothing, as when its first file failed.
+pub fn end_batch(
+    db: &db::Db,
+    batch: i64,
+    done: usize,
+    of: usize,
+    failure: Option<&str>,
+) -> anyhow::Result<()> {
+    match failure {
+        Some(failure) => tracing::warn!(batch, done, of, "batch stopped: {failure}"),
+        None => tracing::info!(batch, done, "batch done"),
+    }
     db::lock(db)
         .execute(
             "DELETE FROM batches WHERE id = ?1
@@ -419,6 +432,11 @@ pub async fn undo(
             Undone::Conflicts(conflicts) => {
                 let mut lines =
                     vec!["These files changed since, so nothing was undone:".to_owned()];
+                tracing::warn!(
+                    batch,
+                    files = conflicts.len(),
+                    "undo refused: files changed since"
+                );
                 lines.extend(conflicts);
                 (StatusCode::CONFLICT, "Files changed", lines)
             }
@@ -427,6 +445,7 @@ pub async fn undo(
                 of,
                 failure,
             } => {
+                tracing::warn!(batch, undone, of, "undo stopped: {failure}");
                 let lines = vec![
                     format!("Undid {undone} of {}.", count(of, "file")),
                     failure,
@@ -441,6 +460,7 @@ pub async fn undo(
                         params![auth::now() as i64, batch],
                     )
                     .context("mark the batch undone")?;
+                tracing::info!(batch, "undone: {summary}");
                 (StatusCode::OK, "Undone", vec![summary])
             }
         };

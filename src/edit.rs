@@ -750,7 +750,7 @@ fn write_batch(
         }
         written.push(plan.path.as_str());
     }
-    journal::drop_if_empty(db, batch)?;
+    journal::end_batch(db, batch, written.len(), plans.len(), failure.as_deref())?;
     reindex(db, library, &written)?;
     Ok((batch, written.len(), failure))
 }

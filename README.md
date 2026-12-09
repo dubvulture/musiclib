@@ -83,6 +83,7 @@ ADMIN_PASSWORD=… SECRET_KEY=… LIBRARY_DIR=~/Music/flac \
 | `WORKERS` | cores − 1 | files a sync encodes at once |
 | `PUID`, `PGID` | `1000` | Docker only: the user the app runs as |
 | `TZ` | UTC | time zone of the History page |
+| `RUST_LOG` | `musiclib=info` | what is logged, such as `warn` for problems only |
 
 ## License and contributing
 

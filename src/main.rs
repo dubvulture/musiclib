@@ -189,7 +189,7 @@ impl<E: Into<anyhow::Error>> From<E> for AppError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        eprintln!("error: {:#}", self.0);
+        tracing::error!("{:#}", self.0);
         (StatusCode::INTERNAL_SERVER_ERROR, "Internal error").into_response()
     }
 }
@@ -200,6 +200,18 @@ impl IntoResponse for AppError {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Logs go to stderr, where Docker collects them. RUST_LOG picks what is
+    // logged, as in `RUST_LOG=debug`; by default, the app's own events at
+    // info and above. Colour only on a terminal, so `docker logs` stays plain.
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "musiclib=info".into()),
+        )
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
+        .with_writer(std::io::stderr)
+        .init();
+
     let admin_password =
         std::env::var("ADMIN_PASSWORD").context("read ADMIN_PASSWORD from the environment")?;
     let secret_key = std::env::var("SECRET_KEY").context("read SECRET_KEY from the environment")?;
@@ -224,7 +236,6 @@ async fn main() -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(LISTEN)
         .await
         .with_context(|| format!("bind {LISTEN}"))?;
-    println!("listening on http://{LISTEN}");
     // On SIGTERM, which `docker stop` sends, stop taking requests and finish
     // the ones under way, so no write is cut short. A running scan finishes
     // too, unless the process is killed first, which is also safe: a scan
@@ -245,10 +256,18 @@ async fn main() -> anyhow::Result<()> {
             .filter(|&workers| workers > 0)
             .with_context(|| format!("WORKERS {workers:?} is not a positive number"))?;
     }
+    tracing::info!(
+        library = %state.library_dir.display(),
+        mirrors = %state.mirrors_dir.display(),
+        data = %data_dir.display(),
+        workers = state.workers,
+        "listening on http://{LISTEN}",
+    );
     axum::serve(listener, app(state))
         .with_graceful_shutdown(stop)
         .await
         .context("serve HTTP")?;
+    tracing::info!("stopped");
     Ok(())
 }
 

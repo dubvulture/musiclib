@@ -410,7 +410,7 @@ pub async fn run(
             }
             done += 1;
         }
-        journal::drop_if_empty(&db, batch)?;
+        journal::end_batch(&db, batch, done, steps.len(), failure.as_deref())?;
         edit::reindex(&db, &library, &stripped)?;
         moves::refresh(&db, &library)?;
 

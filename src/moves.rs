@@ -454,7 +454,7 @@ pub async fn run(
         );
         let batch = journal::start_batch(&db, &summary)?;
         let (done, failure) = rename_all(&db, &library, batch, &moves)?;
-        journal::drop_if_empty(&db, batch)?;
+        journal::end_batch(&db, batch, done, moves.len(), failure.as_deref())?;
         remove_emptied(&library, moves[..done].iter().map(|m| parent(&m.from)));
         refresh(&db, &library)?;
 
@@ -548,7 +548,7 @@ fn remove_emptied<'a>(library: &Path, folders: impl IntoIterator<Item = &'a str>
                 .all(|entry| scan::is_litter(&entry.file_name()))
         });
         if litter_only && let Err(err) = fs::remove_dir_all(&path) {
-            eprintln!("warning: remove {folder}: {err}");
+            tracing::warn!("remove {folder}: {err}");
         }
     }
 }

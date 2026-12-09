@@ -84,6 +84,7 @@ pub async fn login(
     // comparison takes says nothing about how much of the password was right.
     if Sha256::digest(&form.password) != Sha256::digest(&state.admin_password) {
         // TODO: throttle failed logins if the app is ever reachable beyond the LAN.
+        tracing::warn!("failed login");
         let page = page(LoginPage {
             wrong_password: true,
         });
@@ -97,6 +98,7 @@ pub async fn login(
         .http_only(true)
         .same_site(SameSite::Strict)
         .max_age(LIFETIME);
+    tracing::info!("login");
     (jar.add(cookie), Redirect::to("/")).into_response()
 }
 

@@ -64,6 +64,7 @@ fn start(db: db::Db, library: PathBuf, progress: Progress) {
         if matches!(*state, ScanState::Running { .. }) {
             return;
         }
+        tracing::info!("scan started");
         *state = ScanState::Running {
             read: 0,
             total: None,
@@ -80,8 +81,17 @@ fn start(db: db::Db, library: PathBuf, progress: Progress) {
             Ok(Err(err)) => ScanState::Failed(format!("{err:#}")),
             Err(err) => ScanState::Failed(format!("the scan crashed: {err}")),
         };
-        if let ScanState::Failed(err) = &outcome {
-            eprintln!("error: scan: {err}");
+        match &outcome {
+            ScanState::Done(summary) => tracing::info!(
+                added = summary.added,
+                changed = summary.changed,
+                removed = summary.removed,
+                unreadable = summary.unreadable.len(),
+                seconds = summary.seconds,
+                "scan done",
+            ),
+            ScanState::Failed(err) => tracing::error!("scan failed: {err}"),
+            ScanState::Idle | ScanState::Running { .. } => {}
         }
         *lock(&progress) = outcome;
     });
@@ -180,7 +190,7 @@ pub(crate) fn scan(db: &db::Db, library: &Path, progress: &Progress) -> anyhow::
             // page already shows. So the page says just that, and the log keeps
             // the message.
             Err(err) => {
-                eprintln!("warning: scan: {}", err.what());
+                tracing::warn!("scan: {}", err.what());
                 unreadable.push((file.path.clone(), "not a readable FLAC file".to_owned()));
             }
         }

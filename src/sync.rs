@@ -686,6 +686,7 @@ pub async fn start(
     if !started {
         return Ok(Redirect::to("/sync").into_response());
     }
+    tracing::info!(target = folder, delete = delete.len(), "sync started");
     let progress = state.sync.clone();
     let finished = state.syncs_finished.clone();
     tokio::spawn(async move {
@@ -719,8 +720,27 @@ pub async fn start(
                 error: format!("the sync crashed: {error}"),
             },
         };
-        if let SyncState::Failed { error, .. } = &outcome {
-            eprintln!("error: sync: {error}");
+        match &outcome {
+            SyncState::Done { target, summary } => {
+                for (path, reason) in &summary.failures {
+                    tracing::warn!(target, "sync: {path}: {reason}");
+                }
+                tracing::info!(
+                    target,
+                    encoded = summary.encoded,
+                    retagged = summary.retagged,
+                    moved = summary.moved,
+                    covers = summary.covers,
+                    deleted = summary.deleted,
+                    failed = summary.failures.len(),
+                    seconds = summary.seconds,
+                    "sync done",
+                );
+            }
+            SyncState::Failed { target, error } => {
+                tracing::error!(target, "sync failed: {error}");
+            }
+            _ => {}
         }
         *lock(&progress) = outcome;
         finished.fetch_add(1, Ordering::Relaxed);

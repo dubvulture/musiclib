@@ -18,6 +18,8 @@ taglib = { version = "0.1.0", path = "crates/taglib" }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "signal"] }
 toml = "1.2.3"
 tower-http = { version = "0.7.1", features = ["fs"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "env-filter", "ansi", "std"] }
 unicode-normalization = "0.1.26"
 
 [dev-dependencies]
