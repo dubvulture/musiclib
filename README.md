@@ -1,59 +1,68 @@
+> [!NOTE]
+> musiclib is written largely with [Claude Code](https://claude.com/claude-code),
+> under the author's review, and tested against real FLAC and AAC files.
+
 # musiclib
 
-A web app for a FLAC library: fix tags, file names and covers
-from the browser, and keep AAC mirrors of the library in sync.
+**Fix a FLAC library's tags, file names and covers from the browser, and
+keep AAC copies of it in sync.**
 
-- Every change to the library is previewed first and can be undone.
-- Writes go to a copy, checked to hold the same audio, then swapped in.
-- Folder layout from the tags:
-  `Album Artist/Year - Album/[Disc N/]NN - Title.flac`.
-- Mirrors encode only new or changed audio; tag edits and moves are
-  retagged and moved. FDK AAC, gapless.
+musiclib runs next to your music, on a home server, and does the chores
+a tag editor leaves to you:
 
-**Caveats:** one admin, home network only (plain HTTP, no login
-throttling). FLAC libraries, AAC mirrors. amd64. Early: version 0.1.
+- **Preview, then undo.** Every change to the library is shown before it
+  is written, and every batch can be undone.
+- **No half-written files.** Each write goes to a copy, which must hold
+  the same audio as the original before it replaces it.
+- **One folder layout, from the tags:**
+  `Album Artist/Year - Album/[Disc N/]NN - Title.flac`, with the cover
+  in `folder.jpg` rather than embedded in the tracks.
+- **Mirrors that keep up.** A mirror is an AAC copy of the library (FDK
+  AAC, gapless). A sync encodes only new or changed audio; tag edits and
+  moves reach the copies without encoding again.
+
+> [!WARNING]
+> Early: version 0.1. One admin account, home network only: plain HTTP
+> and no throttling of failed logins, so never expose it to the internet.
+> FLAC libraries and AAC mirrors only; amd64 images only.
 
 ## Usage
 
 Open `http://<host>:8080` and log in.
 
-1. **Rescan** indexes the library. Nothing else scans.
-2. **Problems** lists what needs fixing.
-3. **Edit tags**: select tracks on an album, change, preview, write.
-4. **Move to layout** and **Fix covers** fix paths and `folder.jpg`.
-5. **History** undoes any batch.
-6. **Mirrors**: create a mirror from a preset, then **Sync…**.
+| Page | What it does |
+|---|---|
+| **Rescan** | Indexes the library. Nothing else looks for changes on disk. |
+| **Problems** | Lists missing fields, album fields that differ across tracks, spelling variants, paths off the layout and missing covers. |
+| **Edit tags** | Select tracks of an album, change their tags, preview, write. |
+| **Move to layout** | Renames files and folders to the layout. |
+| **Fix covers** | Makes each `folder.jpg` from the embedded art, then removes the embedded art. |
+| **History** | Undoes any batch. |
+| **Mirrors** | Creates a mirror from a preset (AAC VBR 5, 256 or 320 kbps), then **Sync…** |
 
 ## Install
 
-GitHub Actions builds the image on each push to `main` and pushes it to
-the repository's registry as `ghcr.io/dubvulture/musiclib:latest`; a tag
-such as `v0.1.0` also publishes `0.1.0`.
+### Docker
 
-Copy [`compose.example.yaml`](compose.example.yaml) to `compose.yaml`
-in a folder with `.env` (from
-[`.env.example`](.env.example)). Set the music folders, `PUID`/`PGID`
-and `TZ` in `compose.yaml`, and create the
-mirrors folder. Then, to start and after each push:
+The image is `ghcr.io/dubvulture/musiclib:latest`; each release is also
+tagged with its version, such as `0.1.0`.
 
-```sh
-docker login ghcr.io -u <account>   # once; classic token with read:packages
-docker compose pull && docker compose up -d
-```
+1. Copy [`compose.example.yaml`](compose.example.yaml) to `compose.yaml`
+   and set the music folders, `PUID`/`PGID` and `TZ` in it.
+2. Copy [`.env.example`](.env.example) to `.env` and set
+   `ADMIN_PASSWORD` and `SECRET_KEY`.
+3. Create the mirrors folder, owned by `PUID:PGID`.
+4. Start it; run the same to update:
 
-| Variable | Default | |
-|---|---|---|
-| `ADMIN_PASSWORD` | | login password |
-| `SECRET_KEY` | | 32+ characters: `openssl rand -hex 32` |
-| `LIBRARY_DIR` | `/library` | FLAC library, read-write |
-| `MIRRORS_DIR` | `/mirrors` | one folder per mirror |
-| `DATA_DIR` | `/data` | index and undo history |
-| `WORKERS` | cores − 1 | encodes at once |
-| `PUID`, `PGID` | `1000` | Docker: user the app runs as |
-| `TZ` | UTC | time zone of the History page |
+   ```sh
+   docker login ghcr.io -u <account>   # once; a classic token with read:packages
+   docker compose pull && docker compose up -d
+   ```
 
-Without Docker, it needs TagLib 2.0+ development files, `pkg-config` and
-a C++ compiler, plus `flac`, `sox` and `fdkaac` for mirrors. Run it from
+### From source
+
+Needs TagLib 2.0 or later with its development files, `pkg-config` and a
+C++ compiler; mirrors also need `flac`, `sox` and `fdkaac`. Run it from
 the repository, which holds `static/`:
 
 ```sh
@@ -62,7 +71,20 @@ ADMIN_PASSWORD=… SECRET_KEY=… LIBRARY_DIR=~/Music/flac \
   MIRRORS_DIR=~/Music/mirrors DATA_DIR=data target/release/musiclib
 ```
 
-## License
+### Settings
+
+| Variable | Default | |
+|---|---|---|
+| `ADMIN_PASSWORD` | | login password |
+| `SECRET_KEY` | | 32+ characters: `openssl rand -hex 32` |
+| `LIBRARY_DIR` | `/library` | the FLAC library, read-write |
+| `MIRRORS_DIR` | `/mirrors` | one folder per mirror |
+| `DATA_DIR` | `/data` | the index and the undo history |
+| `WORKERS` | cores − 1 | files a sync encodes at once |
+| `PUID`, `PGID` | `1000` | Docker only: the user the app runs as |
+| `TZ` | UTC | time zone of the History page |
+
+## License and contributing
 
 MIT: see [LICENSE](LICENSE). The Geist fonts in `static/fonts` are under
 the SIL Open Font License. To contribute, see
