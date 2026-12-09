@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+
+{% block title %}Preview cleanup{% endblock %}
+{% block problems %} aria-current="page"{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <hgroup>
+    <h1>Preview cleanup</h1>
+    {% if groups.is_empty() %}
+    <p>Nothing to change.</p>
+    {% else %}
+    <p>
+      {{ groups.len() }} change{{ groups.len()|pluralize }} to {{ files.len() }} file{{ files.len()|pluralize }}.
+      History can undo them.
+    </p>
+    {% endif %}
+  </hgroup>
+  <div class="actions">
+    <button type="button" class="quiet" onclick="history.back()">
+      {% include "icons/back.html" %}
+      Back
+    </button>
+    {% if !groups.is_empty() %}
+    <button type="submit" form="run">Write {{ files.len() }} file{{ files.len()|pluralize }}</button>
+    {% endif %}
+  </div>
+</div>
+
+{# One panel per change, folded: what it does and in how many tracks, then
+   each track with its value. #}
+{% for (reason, tracks) in groups %}
+<details class="panel">
+  <summary>
+    <span>{{ reason }}</span>
+    <span class="muted">{{ tracks.len() }} track{{ tracks.len()|pluralize }}</span>
+  </summary>
+  <ul class="paths">
+    {% for (path, value) in tracks %}
+    <li>{{ path }}{% if !value.is_empty() %} <span class="new">{{ value }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</details>
+{% endfor %}
+
+{% if !skipped.is_empty() %}
+<section class="panel">
+  <header>
+    <div>
+      <h2>Left alone</h2>
+      <p>Nothing here can be worked out from the other tags. Fix these in the tag editor.</p>
+    </div>
+  </header>
+  {% for (reason, paths) in skipped %}
+  <details>
+    <summary>{{ reason }}: {{ paths.len() }} track{{ paths.len()|pluralize }}</summary>
+    <ul class="paths">{% for path in paths %}<li>{{ path }}</li>{% endfor %}</ul>
+  </details>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if !groups.is_empty() %}
+<form method="post" action="/cleanup/run" id="run">
+  {% for (name, value) in choices %}
+  <input type="hidden" name="{{ name }}" value="{{ value }}">
+  {% endfor %}
+  {% for file in files %}
+  <input type="hidden" name="file" value="{{ file.size }} {{ file.mtime }} {{ file.path }}">
+  {% endfor %}
+</form>
+{% endif %}
+{% endblock %}

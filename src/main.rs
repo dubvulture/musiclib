@@ -2,6 +2,7 @@
 
 mod auth;
 mod browse;
+mod cleanup;
 mod covers;
 mod db;
 mod edit;
@@ -118,6 +119,9 @@ pub fn app(state: AppState) -> Router {
         .route("/covers", get(covers::preview))
         .route("/covers/run", post(covers::run))
         .route("/covers/image", get(covers::image))
+        .route("/cleanup", get(cleanup::view))
+        .route("/cleanup/preview", post(cleanup::preview))
+        .route("/cleanup/run", post(cleanup::run))
         .route("/history", get(journal::history))
         .route("/history/{id}/undo", post(journal::undo))
         .route("/targets", get(targets::view))

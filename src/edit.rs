@@ -406,9 +406,9 @@ pub(crate) fn group_changes<'a>(
 }
 
 /// One file's part of an edit.
-struct FilePlan {
-    path: String,
-    changes: Vec<KeyChange>,
+pub(crate) struct FilePlan {
+    pub path: String,
+    pub changes: Vec<KeyChange>,
 }
 
 /// What `edits` change in each track, leaving out tracks they would not
@@ -696,7 +696,7 @@ pub async fn write(
 /// Writes each file's changes, journal first, and stops at the first file
 /// that fails. Returns the batch, how many files were written, and why the
 /// write stopped.
-fn write_batch(
+pub(crate) fn write_batch(
     db: &db::Db,
     library: &Path,
     summary: &str,

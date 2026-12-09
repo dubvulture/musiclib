@@ -36,6 +36,7 @@ Open `http://<host>:8080` and log in.
 | **Problems** | Lists missing fields, album fields that differ across tracks, spelling variants, paths off the layout and missing covers. |
 | **Edit tags** | Select tracks of an album, change their tags, preview, write. |
 | **Move to layout** | Renames files and folders to the layout. |
+| **Clean up tags** | Across the library: moves fields to their canonical keys, fills in track and disc totals, removes the keys you tick. |
 | **Fix covers** | Makes each `folder.jpg` from the embedded art, then removes the embedded art. |
 | **History** | Undoes any batch. |
 | **Mirrors** | Creates a mirror from a preset (AAC VBR 5, 256 or 320 kbps), then **Sync…** |

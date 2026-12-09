@@ -1625,6 +1625,54 @@ button.small {
   padding: 6px 0 0;
 }
 
+/* Cleanup: one fix or key per line, its checkbox beside its name, then
+   what it does or how many tracks hold it. */
+.choices {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choices > li {
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.choices > li:last-child {
+  border-bottom: 0;
+}
+
+.choices label {
+  margin: 0;
+}
+
+.choices p {
+  margin: 4px 0 0 24px;
+  font-size: 14px;
+}
+
+.choices details {
+  margin: 4px 0 0 24px;
+}
+
+.choices .paths {
+  padding: 6px 0 0;
+}
+
+.choices.keys > li {
+  padding: 8px 18px;
+}
+
+.choices label .muted {
+  margin-left: 6px;
+  font-weight: 400;
+}
+
+.choices-empty {
+  margin: 0;
+  padding: 14px 18px;
+}
+
 /* The image a folder.jpg will hold, beside its line. */
 .fixes > li:has(> .cover-thumb) {
   grid-template-columns: 72px minmax(0, 1fr);

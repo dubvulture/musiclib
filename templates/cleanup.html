@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+
+{% block title %}Clean up tags{% endblock %}
+{% block problems %} aria-current="page"{% endblock %}
+
+{% block content %}
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a class="back" href="/problems?kind=spelling" aria-label="Back to Problems">{% include "icons/back.html" %}</a>
+  <a href="/problems?kind=spelling">Problems</a><span aria-hidden="true">›</span><span aria-current="page">Clean up tags</span>
+</nav>
+
+<div class="page-head">
+  <hgroup>
+    <h1>Clean up tags</h1>
+    <p>
+      Tick the fixes to run on every track in the library. The preview shows
+      each change before anything is written, and History can undo the run.
+    </p>
+  </hgroup>
+  <button type="submit" form="choose">Preview</button>
+</div>
+
+<form method="post" action="/cleanup/preview" id="choose">
+<section class="panel">
+  <header><h2>Fixes</h2></header>
+  <ul class="choices">
+    <li>
+      <label><input type="checkbox" name="fix" value="keys"{% if keys == 0 %} disabled{% endif %}> Canonical keys</label>
+      <p class="muted">
+        Moves fields held under another spelling to the key the app writes, such
+        as <code>ORGANIZATION</code> to <code>LABEL</code>. A track whose spellings
+        disagree is left alone. {{ keys }} track{{ keys|pluralize }}.
+      </p>
+    </li>
+    <li>
+      <label><input type="checkbox" name="fix" value="totals"{% if totals == 0 %} disabled{% endif %}> Totals</label>
+      <p class="muted">
+        Sets missing or <code>0</code> track and disc totals from the track
+        numbers, where they run from 1 with no gap. Tracks of a one-disc album
+        that name no disc are put on disc 1 of 1. {{ totals }} track{{ totals|pluralize }}.
+      </p>
+    </li>
+    <li>
+      <label><input type="checkbox" name="fix" value="albumartist"{% if albumartist == 0 %} disabled{% endif %}> Album artist</label>
+      <p class="muted">
+        Sets a missing <code>ALBUMARTIST</code> to the artist, where every track
+        of the album has the same one. {{ albumartist }} track{{ albumartist|pluralize }}.
+      </p>
+    </li>
+  </ul>
+</section>
+
+<section class="panel">
+  <header>
+    <div>
+      <h2>Remove keys</h2>
+      <p>Keys that are no field the app knows, with how many tracks hold them.</p>
+    </div>
+  </header>
+  {% if removable.is_empty() %}
+  <p class="choices-empty muted">None found.</p>
+  {% else %}
+  <ul class="choices keys">
+    {% for key in removable %}
+    <li>
+      <label>
+        <input type="checkbox" name="remove" value="{{ key.value }}"> <code>{{ key.value }}</code>
+        <span class="muted">{{ key.tracks }} track{{ key.tracks|pluralize }}{% if !key.keys.is_empty() %}, {{ key.keys.len() }} keys{% endif %}</span>
+      </label>
+      {% if !key.keys.is_empty() %}
+      <details>
+        <summary class="muted">The {{ key.keys.len() }} keys</summary>
+        <ul class="paths">{% for name in key.keys %}<li>{{ name }}</li>{% endfor %}</ul>
+      </details>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+</form>
+{% endblock %}

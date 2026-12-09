@@ -261,7 +261,7 @@ Each step ends with its tests passing.
 11. **UI overhaul**, from mockups on a design canvas: a sidebar (a drawer on phones), one stylesheet, and pages reworked where they were hard to read: problems by kind, previews grouped by change, paths with the change marked, results as counts.
 
 **Later:**
-- Bulk cleanup rules (normalize key spelling variants, strip junk, fix totals).
+- Cleanup: saved rules that every run applies, and cleaning values (spaces, duplicates, `2017\r2017`).
 - Opus/MP3 profiles.
 - A page to add and edit encoder presets.
 - Removing a target from the targets page. Until then, deleting its `.musiclib.toml` stops syncing it, and the folder shows as unmanaged.

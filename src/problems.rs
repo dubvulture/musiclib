@@ -116,12 +116,15 @@ fn sections(conn: &Connection) -> anyhow::Result<Vec<Section>> {
             differing_fields(&albums),
         ),
         section("dates", "Malformed dates", "album", malformed_dates(conn)?),
-        section(
-            "spelling",
-            "Key spelling variants",
-            "album",
-            key_variants(&albums),
-        ),
+        Section {
+            action: Some(("/cleanup", "Clean up")),
+            ..section(
+                "spelling",
+                "Key spelling variants",
+                "album",
+                key_variants(&albums),
+            )
+        },
         Section {
             action: Some(("/covers", "Fix covers")),
             ..section(
