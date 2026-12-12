@@ -18,7 +18,8 @@
 //! Mirror files carry the fields as MP4 atoms under Picard's names; see
 //! `mp4_items`. Picard has no atom for the original date, so it goes in a
 //! freeform atom named after its Vorbis key, the spelling the library's own
-//! MP4 files use most.
+//! MP4 files use most. Opus mirror files hold Vorbis comments, like the FLACs,
+//! so they carry the fields under their written keys; see `vorbis_items`.
 
 use std::collections::HashMap;
 
@@ -344,6 +345,26 @@ pub fn mp4_items(tags: &Tags) -> Vec<Mp4Item> {
     items
 }
 
+/// The Vorbis comments of an Opus mirror file made from a FLAC with `tags`:
+/// each canonical field under its written key, so an alias in the FLAC comes
+/// out under Picard's spelling. As with `mp4_items`, an unset field has no
+/// values, so writing them removes what the FLAC no longer has.
+///
+/// Values stay as they are, several of them included: Vorbis comments hold
+/// lists, and players that read them show every value.
+pub fn vorbis_items(tags: &Tags) -> Vec<Mp4Item> {
+    (FIELDS.iter())
+        .map(|field| Mp4Item {
+            name: field.key.to_owned(),
+            values: (tags.values(field).iter())
+                .map(|value| value.trim())
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        })
+        .collect()
+}
+
 /// The `"number/total"` value of `trkn` or `disk`, the total 0 when unknown,
 /// or none when both are. The number may carry the total itself, as in `3/12`.
 fn number_and_total(tags: &Tags, number: &CanonicalField, total: &CanonicalField) -> Vec<String> {
@@ -474,6 +495,34 @@ mod tests {
         // Every other atom is there to be removed.
         let all = mp4_items(&tags);
         assert_eq!(all.len(), FIELDS.len() - 2, "trkn and disk each count once");
+    }
+
+    #[test]
+    fn vorbis_items_use_the_written_keys_and_keep_every_value() {
+        let tags = Tags::from_pairs(&[
+            ("ARTIST", "Igevohatu"),
+            ("ARTIST", "Con-Y"),
+            ("TRACKNUMBER", "03"),
+            ("TOTALDISCS", "2"),
+            ("COMMENT", " "),
+            ("DISCOGS_LABEL", "Placeholder"),
+        ]);
+        let set: Vec<(String, Vec<String>)> = (vorbis_items(&tags).into_iter())
+            .filter(|item| !item.values.is_empty())
+            .map(|item| (item.name, item.values))
+            .collect();
+        let owned = |values: &[&str]| values.iter().map(|v| v.to_string()).collect();
+        assert_eq!(
+            set,
+            [
+                ("ARTIST".to_owned(), owned(&["Igevohatu", "Con-Y"])),
+                ("TRACKNUMBER".to_owned(), owned(&["03"])),
+                // An alias comes out under the field's written key.
+                (named("totaldiscs").key.to_owned(), owned(&["2"])),
+            ]
+        );
+        // Every other field is there to be removed; extras are not touched.
+        assert_eq!(vorbis_items(&tags).len(), FIELDS.len());
     }
 
     #[test]

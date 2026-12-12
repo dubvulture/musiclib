@@ -21,11 +21,12 @@ RUN --mount=type=cache,id=alpine-3.25-registry,target=/root/.cargo/registry \
     && cp target/release/musiclib /usr/local/bin/
 
 FROM alpine:3.25
-# setpriv drops the entrypoint from root to PUID/PGID. fdkaac encodes the
-# mirrors; flac decodes each source and checks it against its MD5; sox
-# downsamples hi-res sources and dithers them to 16 bits. tzdata lets `TZ`
-# set the time zone the history shows times in; without `TZ` it is UTC.
-RUN apk add --no-cache taglib fdkaac flac sox tzdata setpriv
+# setpriv drops the entrypoint from root to PUID/PGID. fdkaac and opusenc
+# (opus-tools) encode the mirrors; flac decodes each source and checks it
+# against its MD5; sox applies the headroom, resamples and dithers to 16
+# bits. tzdata lets `TZ` set the time zone the history shows times in;
+# without `TZ` it is UTC.
+RUN apk add --no-cache taglib fdkaac opus-tools flac sox tzdata setpriv
 # The app serves static/ from its working folder; templates are compiled in.
 WORKDIR /app
 COPY static static

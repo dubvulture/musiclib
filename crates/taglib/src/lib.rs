@@ -86,6 +86,8 @@ mod ffi {
         fn remove_pictures(path: &[u8]) -> Result<()>;
         fn read_mp4(path: &[u8]) -> Result<Vec<Mp4Item>>;
         fn write_mp4(path: &[u8], changes: &[Mp4Item]) -> Result<()>;
+        fn read_opus(path: &[u8]) -> Result<Vec<Field>>;
+        fn write_opus(path: &[u8], changes: &[FieldChange]) -> Result<()>;
     }
 }
 
@@ -190,6 +192,29 @@ pub fn read_mp4(path: &Path) -> Result<Vec<Mp4Item>, cxx::Exception> {
 /// Nothing is written unless every change is valid.
 pub fn write_mp4(path: &Path, changes: &[Mp4Item]) -> Result<(), cxx::Exception> {
     ffi::write_mp4(path.as_os_str().as_bytes(), changes)
+}
+
+/// Reads the Vorbis comment of an Ogg Opus file: keys upper-cased and sorted
+/// by TagLib, values in file order. Pictures are skipped: the mirrors never
+/// hold any.
+///
+/// # Errors
+///
+/// Fails if `path` contains a NUL byte or is not a readable Opus file.
+pub fn read_opus(path: &Path) -> Result<Vec<Field>, cxx::Exception> {
+    ffi::read_opus(path.as_os_str().as_bytes())
+}
+
+/// Applies `changes` to the Vorbis comment of an Ogg Opus file, as
+/// [`write_flac`] does to a FLAC's. Every other field stays, such as the
+/// encoder's own `ENCODER`.
+///
+/// # Errors
+///
+/// As [`write_flac`]'s, for an Opus file. Nothing is written unless every
+/// change is valid.
+pub fn write_opus(path: &Path, changes: &[FieldChange]) -> Result<(), cxx::Exception> {
+    ffi::write_opus(path.as_os_str().as_bytes(), changes)
 }
 
 #[cfg(test)]

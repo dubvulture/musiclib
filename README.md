@@ -5,7 +5,7 @@
 # musiclib
 
 **Fix a FLAC library's tags, file names and covers from the browser, and
-keep AAC copies of it in sync.**
+keep AAC or Opus copies of it in sync.**
 
 musiclib runs next to your music, on a home server, and does the chores
 a tag editor leaves to you:
@@ -17,15 +17,15 @@ a tag editor leaves to you:
 - **One folder layout, from the tags:**
   `Album Artist/Year - Album/[Disc N/]NN - Title.flac`, with the cover
   in `folder.jpg` rather than embedded in the tracks.
-- **Mirrors that keep up.** A mirror is an AAC copy of the library (FDK
-  AAC, gapless, turned down 1 dB so loud masters do not clip). A sync
+- **Mirrors that keep up.** A mirror is an AAC (FDK AAC) or Opus copy of
+  the library, gapless, turned down 1 dB so loud masters do not clip. A sync
   encodes only new or changed audio; tag edits and moves reach the copies
   without encoding again.
 
 > [!WARNING]
 > Early: version 0.1. One admin account, home network only: plain HTTP
 > and no throttling of failed logins, so never expose it to the internet.
-> FLAC libraries and AAC mirrors only; amd64 images only.
+> FLAC libraries and AAC or Opus mirrors only; amd64 images only.
 
 ## Usage
 
@@ -40,7 +40,7 @@ Open `http://<host>:8080` and log in.
 | **Clean up tags** | Across the library: moves fields to their canonical keys, fills in track and disc totals, removes the keys you tick. |
 | **Fix covers** | Makes each `folder.jpg` from the embedded art, then removes the embedded art. |
 | **History** | Undoes any batch. |
-| **Mirrors** | Creates a mirror from a preset (AAC VBR 5, 256 or 320 kbps), then **Sync…** |
+| **Mirrors** | Creates a mirror from a preset (AAC VBR 5, 256 or 320 kbps; Opus 160 or 192 kbps), then **Sync…** |
 
 ## Install
 
@@ -64,7 +64,8 @@ tagged with its version, such as `0.1.0`.
 ### From source
 
 Needs TagLib 2.0 or later with its development files, `pkg-config` and a
-C++ compiler; mirrors also need `flac`, `sox` and `fdkaac`. Run it from
+C++ compiler; mirrors also need `flac`, `sox`, `fdkaac` and `opusenc`
+(opus-tools). Run it from
 the repository, which holds `static/`:
 
 ```sh

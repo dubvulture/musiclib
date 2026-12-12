@@ -7,6 +7,7 @@
 #include <taglib/mp4file.h>
 #include <taglib/mp4item.h>
 #include <taglib/mp4tag.h>
+#include <taglib/opusfile.h>
 #include <taglib/tstring.h>
 #include <taglib/tversionnumber.h>
 #include <taglib/xiphcomment.h>
@@ -178,6 +179,43 @@ TagLib::MP4::Item asIntPair(rust::String const& value)
     return TagLib::MP4::Item(parse(first, slash), parse(slash + 1, last));
 }
 
+/// @brief Every field of a Vorbis comment: keys upper-cased and sorted by TagLib, values in file
+/// order.
+rust::Vec<Field> asFields(TagLib::Ogg::XiphComment const& comment)
+{
+    rust::Vec<Field> fields{};
+    for (auto const& [key, values] : comment.fieldListMap()) {
+        rust::Vec<rust::String> rustValues{};
+        std::transform(values.begin(), values.end(), std::back_inserter(rustValues), asRustString);
+        fields.push_back(Field{asRustString(key), std::move(rustValues)});
+    }
+    return fields;
+}
+
+/// @brief Applies `changes` to a Vorbis comment in memory; the caller saves the file.
+/// @throws std::invalid_argument If a key is invalid or a value empty. As edits stay in memory
+///         until the save, a throw leaves the file untouched, though `comment` is half changed.
+void applyChanges(TagLib::Ogg::XiphComment& comment, rust::Slice<FieldChange const> changes)
+{
+    // Every change is checked before any is made, so a bad one leaves the comment as it was.
+    for (auto const& [key, values] : changes) {
+        if (!comment.checkKey(asTagLibString(key))) {
+            throw std::invalid_argument("Invalid key: " + std::string(key));
+        }
+        // addField() would drop an empty value without telling.
+        if (std::any_of(values.begin(), values.end(), [](auto const& v) { return v.empty(); })) {
+            throw std::invalid_argument("Key should not have empty value: " + std::string(key));
+        }
+    }
+    for (auto const& [key, values] : changes) {
+        auto const tlKey = asTagLibString(key);
+        comment.removeFields(tlKey);
+        for (auto const& value : values) {
+            comment.addField(tlKey, asTagLibString(value), false); // false: append, keeping every value
+        }
+    }
+}
+
 /// @brief A TagLib::FLAC::File wrapper guaranteed to be valid.
 class FlacFile
 {
@@ -247,6 +285,29 @@ public:
     std::string name;
     TagLib::MP4::File file;
 };
+/// @brief A TagLib::Ogg::Opus::File wrapper guaranteed to be valid, with its comment.
+class OpusFile
+{
+public:
+    explicit OpusFile(rust::Slice<rust::u8 const> path)
+      : name(asStdString(path))
+      , file(name.c_str())
+    {
+        if (!file.isValid() || file.tag() == nullptr) {
+            throw std::runtime_error("Invalid file " + name);
+        }
+    }
+
+    void save()
+    {
+        if (!file.save()) {
+            throw std::runtime_error("Could not save Opus file " + name);
+        }
+    }
+
+    std::string name;
+    TagLib::Ogg::Opus::File file;
+};
 } // namespace
 
 rust::String version()
@@ -263,21 +324,7 @@ FlacInfo read_flac(rust::Slice<rust::u8 const> path)
     // The header allows nullptr, though TagLib 2.3 returns an empty comment.
     auto* comment = flac.file.xiphComment();
     if (comment != nullptr) {
-        for (auto const& [key, values] : comment->fieldListMap()) {
-            rust::Vec<rust::String> rustValues{};
-            std::transform(
-                values.begin(),
-                values.end(),
-                std::back_inserter(rustValues),
-                asRustString
-            );
-            info.fields.push_back(
-                Field{
-                    asRustString(key),
-                    std::move(rustValues),
-                }
-            );
-        }
+        info.fields = asFields(*comment);
     }
     // Picture metadata only, in the order of FlacFile::pictures(), which picture_data() counts in.
     for (auto const* picture : flac.file.pictureList()) {
@@ -314,23 +361,7 @@ void write_flac(rust::Slice<rust::u8 const> path, rust::Slice<FieldChange const>
     if (comment == nullptr) {
         throw std::runtime_error("Cannot create comments for " + flac.name);
     }
-    // Edits stay in memory until save(), so a throw below leaves the file untouched.
-    for (auto const& [key, values] : changes) {
-        auto const tlKey = asTagLibString(key);
-        if (!comment->checkKey(tlKey)) {
-            throw std::invalid_argument("Invalid key: " + std::string(key));
-        }
-        comment->removeFields(tlKey);
-        for (auto const& value : values) {
-            // addField() would drop an empty value without telling.
-            if (value.empty()) {
-                throw std::invalid_argument("Key should not have empty value: " + std::string(key));
-            }
-            auto const tlValue = asTagLibString(value);
-            comment->addField(tlKey, tlValue, false); // false: append, keeping every value
-        }
-    }
-
+    applyChanges(*comment, changes);
     flac.save();
 }
 
@@ -448,5 +479,18 @@ void write_mp4(rust::Slice<rust::u8 const> path, rust::Slice<Mp4Item const> chan
     }
 
     mp4.save();
+}
+
+rust::Vec<Field> read_opus(rust::Slice<rust::u8 const> path)
+{
+    auto opus = OpusFile(path);
+    return asFields(*opus.file.tag());
+}
+
+void write_opus(rust::Slice<rust::u8 const> path, rust::Slice<FieldChange const> changes)
+{
+    auto opus = OpusFile(path);
+    applyChanges(*opus.file.tag(), changes);
+    opus.save();
 }
 } // namespace shim

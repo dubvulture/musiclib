@@ -7,7 +7,8 @@
 //! was lost, and adopting it means choosing its settings again. Its files are
 //! kept where their sync tags match those settings.
 //!
-//! Settings are chosen from presets: the ones the PEAQ comparison tested. A
+//! Settings are chosen from presets: ones the PEAQ and ViSQOL comparisons
+//! tested (see docs/PLAN.md, 4.5). A
 //! manifest edited by hand to other settings keeps them until a preset is
 //! chosen. TODO: a page to add and edit presets.
 
@@ -38,15 +39,17 @@ pub struct Preset {
     /// The form value naming it.
     pub id: &'static str,
     pub label: &'static str,
+    encoder: &'static str,
     args: &'static [&'static str],
+    extension: &'static str,
 }
 
 impl Preset {
     pub fn profile(&self) -> Profile {
         Profile {
-            encoder: "fdkaac".to_owned(),
+            encoder: self.encoder.to_owned(),
             args: self.args.iter().map(|&arg| arg.to_owned()).collect(),
-            extension: "m4a".to_owned(),
+            extension: self.extension.to_owned(),
             gain: Some(HEADROOM_DB),
         }
     }
@@ -56,24 +59,46 @@ impl Preset {
 /// `Profile::gain`. 1 dB covers the overshoot of most loud masters.
 pub const HEADROOM_DB: i32 = -1;
 
-/// The presets, the default first. Each keeps the full 20 kHz band, which
-/// `fdkaac` cuts lower unless told, and writes gapless info both ways (see
-/// docs/PLAN.md, 4.5).
+/// The presets, the default first. The AAC ones keep the full 20 kHz band,
+/// which `fdkaac` cuts lower unless told, and write gapless info both ways
+/// (see docs/PLAN.md, 4.5). The Opus ones are VBR, `opusenc`'s default, at
+/// its default complexity, 10; Ogg Opus is gapless by design. They are
+/// smaller for the same scores, but not every player reads Opus.
 pub const PRESETS: &[Preset] = &[
     Preset {
         id: "aac-vbr5",
         label: "AAC, VBR 5 (~210 kbps)",
+        encoder: "fdkaac",
         args: &["-m", "5", "-w", "20000", "-G", "2"],
+        extension: "m4a",
     },
     Preset {
         id: "aac-cbr256",
         label: "AAC, 256 kbps",
+        encoder: "fdkaac",
         args: &["-b", "256", "-w", "20000", "-G", "2"],
+        extension: "m4a",
     },
     Preset {
         id: "aac-cbr320",
         label: "AAC, 320 kbps",
+        encoder: "fdkaac",
         args: &["-b", "320", "-w", "20000", "-G", "2"],
+        extension: "m4a",
+    },
+    Preset {
+        id: "opus-160",
+        label: "Opus, VBR ~160 kbps",
+        encoder: "opusenc",
+        args: &["--bitrate", "160"],
+        extension: "opus",
+    },
+    Preset {
+        id: "opus-192",
+        label: "Opus, VBR ~192 kbps",
+        encoder: "opusenc",
+        args: &["--bitrate", "192"],
+        extension: "opus",
     },
 ];
 

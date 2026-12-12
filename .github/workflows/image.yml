@@ -21,7 +21,7 @@ jobs:
       - name: Install the tools
         run: >
           apk add --no-cache build-base pkgconf taglib-dev zlib-dev cargo
-          rust-clippy rustfmt flac sox fdkaac ffmpeg py3-mutagen git git-lfs tar
+          rust-clippy rustfmt flac sox fdkaac opus-tools ffmpeg py3-mutagen git git-lfs tar
       - uses: actions/checkout@v7
         with:
           lfs: true

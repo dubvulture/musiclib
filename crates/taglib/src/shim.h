@@ -5,6 +5,7 @@
 namespace shim {
 
 // Defined in the generated lib.rs.h, which includes this header.
+struct Field;
 struct FieldChange;
 struct FlacInfo;
 struct NewPicture;
@@ -67,5 +68,17 @@ rust::Vec<Mp4Item> read_mp4(rust::Slice<rust::u8 const> path);
 /// @throws std::runtime_error If the path, a name or a value contains a NUL byte, the file is not
 ///         a readable MP4, or it cannot be saved.
 void write_mp4(rust::Slice<rust::u8 const> path, rust::Slice<Mp4Item const> changes);
+
+/// @brief Reads the Vorbis comment of an Ogg Opus file.
+/// @param path File path as raw bytes.
+/// @throws std::runtime_error If the path contains a NUL byte or the file is not a readable Opus.
+rust::Vec<Field> read_opus(rust::Slice<rust::u8 const> path);
+
+/// @brief Applies `changes` to the Vorbis comment of an Ogg Opus file, as write_flac() does.
+/// @param path File path as raw bytes.
+/// @throws std::invalid_argument If a key is not a valid Vorbis comment key or a value is empty.
+/// @throws std::runtime_error If the path, a key or a value contains a NUL byte, the file is not a
+///         readable Opus, or it cannot be saved.
+void write_opus(rust::Slice<rust::u8 const> path, rust::Slice<FieldChange const> changes);
 
 } // namespace shim

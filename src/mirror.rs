@@ -1,14 +1,14 @@
 //! Mirror files: encoding a FLAC into a target's format, and the sync tag
 //! that records what each mirror file was made from.
 //!
-//! A mirror file holds its FLAC's canonical fields (see `fields::mp4_items`)
-//! and one more item, `MUSICLIB_SYNC`: the FLAC audio, tags and encoder
-//! profile it was made from. A sync compares it with the FLAC to tell whether
+//! A mirror file holds its FLAC's canonical fields (see `fields::mp4_items`
+//! and `fields::vorbis_items`) and one more item, `MUSICLIB_SYNC`: the FLAC
+//! audio, tags and encoder profile it was made from. A sync compares it with the FLAC to tell whether
 //! the file must be re-encoded, only retagged, or left alone, without
 //! decoding anything.
 //!
-//! TODO: only `fdkaac` profiles, which write MP4, exist so far; the Opus and
-//! MP3 profiles bring an encoder and a tag writer each.
+//! Two formats exist: AAC in MP4 from `fdkaac`, and Opus in Ogg from
+//! `opusenc`. TODO: MP3 profiles, which bring an encoder and a tag writer.
 
 use std::fmt;
 use std::fs::{self, File};
@@ -18,7 +18,7 @@ use std::process::{Child, Command, Stdio};
 use anyhow::{Context, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use taglib::{Audio, Mp4Item};
+use taglib::{Audio, FieldChange, Mp4Item};
 
 use crate::fields::{self, Tags};
 
@@ -29,16 +29,17 @@ use crate::fields::{self, Tags};
 /// How a target encodes: the settings its manifest holds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Profile {
-    /// The encoder program; only `fdkaac` so far.
+    /// The encoder program: `fdkaac` or `opusenc`.
     pub encoder: String,
     /// The encoder's settings, such as `["-m", "5"]`. The input and output
     /// arguments are the app's.
     pub args: Vec<String>,
-    /// The mirror files' extension, without the dot.
+    /// The mirror files' extension, without the dot: `m4a` for `fdkaac`,
+    /// `opus` for `opusenc`.
     pub extension: String,
     /// A volume change before encoding, in whole dB. Loud masters peak near
     /// full scale, and AAC encoding overshoots them: a cut leaves room, so
-    /// players that decode in fixed point do not clip. Left out of the hash
+    /// players that decode in fixed point do not clip. Opus overshoots too. Left out of the hash
     /// when unset, so profiles from before it keep theirs.
     // TODO: fractions of a dB, should a preset ever want them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -63,11 +64,107 @@ fn short_hash(bytes: &[u8]) -> String {
 }
 
 // ==============================================================================
+// Formats
+// ==============================================================================
+
+/// A mirror file's container, which decides how its tags are written. Each
+/// tag item is held as an `Mp4Item`, a name and its values; for Opus the
+/// name is a Vorbis comment key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Format {
+    Mp4,
+    Opus,
+}
+
+impl Format {
+    /// The format of `profile`'s files.
+    ///
+    /// # Errors
+    ///
+    /// When the encoder is not one this app runs, or does not write files
+    /// with the profile's extension, as a manifest edited by hand may say.
+    pub(crate) fn of(profile: &Profile) -> anyhow::Result<Self> {
+        match (profile.encoder.as_str(), profile.extension.as_str()) {
+            ("fdkaac", "m4a") => Ok(Self::Mp4),
+            ("opusenc", "opus") => Ok(Self::Opus),
+            (encoder, extension) => {
+                bail!("the encoder {encoder:?} writing .{extension} files is not supported")
+            }
+        }
+    }
+
+    /// The format of the mirror file at `path`, by its extension, or `None`
+    /// for a file no profile makes.
+    fn of_file(path: &Path) -> Option<Self> {
+        let extension = path.extension()?.to_str()?;
+        if extension.eq_ignore_ascii_case("m4a") {
+            Some(Self::Mp4)
+        } else if extension.eq_ignore_ascii_case("opus") {
+            Some(Self::Opus)
+        } else {
+            None
+        }
+    }
+
+    /// The tag items of a mirror file made from a FLAC with `tags`, the sync
+    /// tag aside.
+    pub(crate) fn items(self, tags: &Tags) -> Vec<Mp4Item> {
+        match self {
+            Self::Mp4 => fields::mp4_items(tags),
+            Self::Opus => fields::vorbis_items(tags),
+        }
+    }
+
+    /// The name of the item holding the sync tag.
+    fn sync_name(self) -> &'static str {
+        match self {
+            Self::Mp4 => SYNC_ATOM,
+            Self::Opus => SYNC_KEY,
+        }
+    }
+
+    fn read(self, path: &Path) -> anyhow::Result<Vec<Mp4Item>> {
+        match self {
+            Self::Mp4 => Ok(taglib::read_mp4(path)?),
+            Self::Opus => Ok((taglib::read_opus(path)?.into_iter())
+                .map(|field| Mp4Item {
+                    name: field.key,
+                    values: field.values,
+                })
+                .collect()),
+        }
+    }
+
+    fn write(self, path: &Path, items: &[Mp4Item]) -> anyhow::Result<()> {
+        match self {
+            Self::Mp4 => Ok(taglib::write_mp4(path, items)?),
+            Self::Opus => {
+                let changes: Vec<FieldChange> = (items.iter())
+                    .map(|item| FieldChange {
+                        key: item.name.clone(),
+                        values: item.values.clone(),
+                    })
+                    .collect();
+                Ok(taglib::write_opus(path, &changes)?)
+            }
+        }
+    }
+}
+
+/// Whether the file at `path` is of a kind a profile makes, so a sync looks
+/// at it: a target whose settings changed format still holds the old files.
+pub fn is_mirror_file(path: &Path) -> bool {
+    Format::of_file(path).is_some()
+}
+
+// ==============================================================================
 // The sync tag
 // ==============================================================================
 
-/// The freeform atom holding the sync tag.
+/// The freeform atom holding the sync tag in MP4 files.
 const SYNC_ATOM: &str = "----:com.apple.iTunes:MUSICLIB_SYNC";
+/// The Vorbis comment key holding it in Opus files.
+const SYNC_KEY: &str = "MUSICLIB_SYNC";
 
 /// What a mirror file was made from, as its `MUSICLIB_SYNC` item records it:
 /// `v1;audio=<FLAC MD5>;tags=<tags hash>;profile=<profile hash>`.
@@ -144,14 +241,15 @@ impl fmt::Display for SyncTag {
 /// on audio that does not match its MD5), or the file cannot be tagged or put
 /// in place. `output` is then as it was.
 pub fn encode(source: &Path, profile: &Profile, output: &Path) -> anyhow::Result<()> {
+    let format = Format::of(profile)?;
     let flac = taglib::read_flac(source).with_context(|| format!("read {}", source.display()))?;
-    let (items, sync) = mirror_items(&flac, profile);
+    let (items, sync) = mirror_items(&flac, format, profile);
     let folder = output.parent().context("check the output is in a folder")?;
     let partial = hidden(output, PARTIAL_ENCODE)?;
     let made = (|| -> anyhow::Result<()> {
         fs::create_dir_all(folder).context("create the output's folder")?;
-        run_encoder(source, &flac.audio, profile, &partial)?;
-        finish(&partial, output, &items, &sync)
+        run_encoder(source, &flac.audio, profile, format, &partial)?;
+        finish(&partial, output, format, &items, &sync)
     })();
     if made.is_err() {
         // Best effort, as in `write::rewrite`.
@@ -172,8 +270,9 @@ pub fn encode(source: &Path, profile: &Profile, output: &Path) -> anyhow::Result
 /// When either file cannot be read, or the copy cannot be tagged or put in
 /// place. `output` is then as it was.
 pub fn retag(source: &Path, profile: &Profile, output: &Path) -> anyhow::Result<bool> {
+    let format = Format::of(profile)?;
     let flac = taglib::read_flac(source).with_context(|| format!("read {}", source.display()))?;
-    let (items, sync) = mirror_items(&flac, profile);
+    let (items, sync) = mirror_items(&flac, format, profile);
     let wanted = SyncTag::parse(&sync).expect("a sync tag made here parses");
     let made_from = read_sync(output)?;
     if made_from.is_none_or(|tag| (tag.audio, tag.profile) != (wanted.audio, wanted.profile)) {
@@ -184,7 +283,7 @@ pub fn retag(source: &Path, profile: &Profile, output: &Path) -> anyhow::Result<
     // mid-save would leave a broken file whose sync tag still reads fine.
     let made = fs::copy(output, &partial)
         .context("copy the mirror file")
-        .and_then(|_| finish(&partial, output, &items, &sync));
+        .and_then(|_| finish(&partial, output, format, &items, &sync));
     if made.is_err() {
         let _ = fs::remove_file(&partial);
     }
@@ -197,11 +296,15 @@ pub fn retag(source: &Path, profile: &Profile, output: &Path) -> anyhow::Result<
 ///
 /// # Errors
 ///
-/// When the file cannot be read as MP4.
+/// When the file is not of a kind a profile makes (see `is_mirror_file`), or
+/// cannot be read as one.
 pub fn read_sync(path: &Path) -> anyhow::Result<Option<SyncTag>> {
-    let items = taglib::read_mp4(path).with_context(|| format!("read {}", path.display()))?;
+    let format = Format::of_file(path).context("check the file is a mirror file")?;
+    let items = format
+        .read(path)
+        .with_context(|| format!("read {}", path.display()))?;
     Ok((items.into_iter())
-        .find(|item| item.name == SYNC_ATOM)
+        .find(|item| item.name == format.sync_name())
         .and_then(|item| SyncTag::parse(&item.values.concat())))
 }
 
@@ -224,17 +327,21 @@ fn hidden(output: &Path, suffix: &str) -> anyhow::Result<std::path::PathBuf> {
 
 /// The items a mirror file of `flac` holds: the canonical fields, then the
 /// sync tag, which is also returned on its own.
-fn mirror_items(flac: &taglib::FlacInfo, profile: &Profile) -> (Vec<Mp4Item>, String) {
+fn mirror_items(
+    flac: &taglib::FlacInfo,
+    format: Format,
+    profile: &Profile,
+) -> (Vec<Mp4Item>, String) {
     let mut tags = Tags::default();
     for field in &flac.fields {
         for value in &field.values {
             tags.push(&field.key, value.clone());
         }
     }
-    let mut items = fields::mp4_items(&tags);
+    let mut items = format.items(&tags);
     let sync = SyncTag::new(&flac.audio.md5, &items, profile).to_string();
     items.push(Mp4Item {
-        name: SYNC_ATOM.to_owned(),
+        name: format.sync_name().to_owned(),
         values: vec![sync.clone()],
     });
     (items, sync)
@@ -242,11 +349,17 @@ fn mirror_items(flac: &taglib::FlacInfo, profile: &Profile) -> (Vec<Mp4Item>, St
 
 /// Tags the file at `partial`, checks the sync tag reads back, and renames it
 /// to `output` once it is on disk.
-fn finish(partial: &Path, output: &Path, items: &[Mp4Item], sync: &str) -> anyhow::Result<()> {
-    taglib::write_mp4(partial, items).context("tag the file")?;
-    let written = taglib::read_mp4(partial).context("read the file back")?;
+fn finish(
+    partial: &Path,
+    output: &Path,
+    format: Format,
+    items: &[Mp4Item],
+    sync: &str,
+) -> anyhow::Result<()> {
+    format.write(partial, items).context("tag the file")?;
+    let written = format.read(partial).context("read the file back")?;
     ensure!(
-        (written.iter()).any(|item| item.name == SYNC_ATOM && item.values == [sync]),
+        (written.iter()).any(|item| item.name == format.sync_name() && item.values == [sync]),
         "the file lost its sync tag"
     );
     // The file's data must be on disk before the rename makes it the output,
@@ -262,16 +375,15 @@ fn finish(partial: &Path, output: &Path, items: &[Mp4Item], sync: &str) -> anyho
 }
 
 /// Decodes `source` with `flac`, through `sox` when its audio is more than
-/// the encoder takes, into `profile`'s encoder, which writes `output`.
+/// the encoder takes, into `profile`'s encoder, which writes `output` in
+/// `format`, the profile's.
 fn run_encoder(
     source: &Path,
     audio: &Audio,
     profile: &Profile,
+    format: Format,
     output: &Path,
 ) -> anyhow::Result<()> {
-    if profile.encoder != "fdkaac" {
-        bail!("the encoder {:?} is not supported", profile.encoder);
-    }
     let piped = |command: &mut Command, name: &'static str| {
         let child = (command
             .stdout(Stdio::piped())
@@ -294,14 +406,22 @@ fn run_encoder(
     // `libfdk-aac` takes only 16-bit samples, and higher rates spend its bits
     // on what no one hears: deeper sources are dithered to 16 bits, faster
     // ones resampled to 48 kHz. The profile's gain is applied first, on the
-    // full-resolution audio; `sox` dithers the result to 16 bits.
-    if audio.bits > 16 || audio.sample_rate > 48_000 || profile.gain.is_some() {
+    // full-resolution audio; `sox` dithers the result to 16 bits. Opus takes
+    // deeper samples, but gets the same 16 bits: their noise is far below
+    // the codec's. It codes only at 48 kHz, so every other rate is resampled
+    // here, by the resampler the encoder comparison used, rather than by
+    // `opusenc`'s own.
+    let resample = match format {
+        Format::Mp4 => audio.sample_rate > 48_000,
+        Format::Opus => audio.sample_rate != 48_000,
+    };
+    if audio.bits > 16 || resample || profile.gain.is_some() {
         let mut sox = Command::new("sox");
         sox.args(["-t", "wav", "-", "-t", "wav", "-b", "16", "-"]);
         if let Some(gain) = profile.gain {
             sox.args(["gain".to_owned(), gain.to_string()]);
         }
-        if audio.sample_rate > 48_000 {
+        if resample {
             sox.args(["rate", "-v", "48k"]);
         }
         let input = take_stdout(&mut stages)?;
@@ -310,14 +430,22 @@ fn run_encoder(
 
     // `--ignorelength`, as a WAV stream from a pipe carries no true length.
     let input = take_stdout(&mut stages)?;
-    stages.push(piped(
-        Command::new("fdkaac")
-            .args(&profile.args)
+    let mut encoder = Command::new(&profile.encoder);
+    encoder.args(&profile.args);
+    match format {
+        Format::Mp4 => encoder
             .args(["--silent", "--ignorelength", "-o"])
             .arg(output)
-            .arg("-")
-            .stdin(input),
-        "fdkaac",
+            .arg("-"),
+        Format::Opus => encoder.args(["--quiet", "--ignorelength", "-"]).arg(output),
+    };
+    stages.push(piped(
+        encoder.stdin(input),
+        if format == Format::Mp4 {
+            "fdkaac"
+        } else {
+            "opusenc"
+        },
     )?);
 
     // Wait for the last stage first: it ends when its input does, so the
@@ -478,6 +606,56 @@ mod tests {
         );
         assert_eq!(sample_rate(&output), "44100");
         assert_eq!(files(&folder.join("Igevohatu")), ["01 - Zesafe.m4a"]);
+    }
+
+    fn opus_profile() -> Profile {
+        Profile {
+            encoder: "opusenc".to_owned(),
+            args: ["--bitrate", "160"].map(str::to_owned).to_vec(),
+            extension: "opus".to_owned(),
+            gain: Some(-1),
+        }
+    }
+
+    #[test]
+    fn encodes_and_retags_an_opus_mirror_file() {
+        let folder = crate::test_support::scratch("mirror", "opus");
+        let output = folder.join("01 - Zesafe.opus");
+        encode(&source(), &opus_profile(), &output).expect("encode succeeds: install opus-tools");
+
+        let flac = taglib::read_flac(&source()).expect("clip reads");
+        let title = (flac.fields.iter()).find(|field| field.key == "TITLE");
+        let written = taglib::read_opus(&output).expect("mirror file reads");
+        let value = |key: &str| {
+            (written.iter())
+                .find(|field| field.key == key)
+                .map(|field| field.values.clone())
+        };
+        assert_eq!(value("TITLE"), title.map(|field| field.values.clone()));
+        assert!(value("ENCODER").is_some(), "the encoder's own fields stay");
+        let sync = read_sync(&output)
+            .expect("reads")
+            .expect("the file has a sync tag");
+        assert_eq!(sync.profile, opus_profile().hash());
+        // Opus codes at 48 kHz; the clip is 44.1 kHz.
+        assert_eq!(sample_rate(&output), "48000");
+
+        assert!(retag(&source(), &opus_profile(), &output).expect("retag succeeds"));
+        assert!(
+            !retag(&source(), &profile(), &output).expect("retag runs"),
+            "a file made with other settings needs encoding"
+        );
+        assert_eq!(files(&folder), ["01 - Zesafe.opus"]);
+    }
+
+    #[test]
+    fn an_encoder_and_extension_that_do_not_match_are_refused() {
+        let profile = Profile {
+            extension: "opus".to_owned(),
+            ..profile()
+        };
+        let error = Format::of(&profile).expect_err("refused");
+        assert!(format!("{error:#}").contains("not supported"), "{error:#}");
     }
 
     #[test]

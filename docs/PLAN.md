@@ -7,7 +7,7 @@
 A self-hosted web app, run on an amd64 NAS via docker compose, that:
 1. Indexes a **FLAC reference library** and lets one admin clean up its metadata.
 2. Enforces a folder/file layout derived from the tags.
-3. Keeps one or more **transcoded mirrors** (first: AAC via `fdkaac`) in sync with it, at the same relative paths.
+3. Keeps one or more **transcoded mirrors** (AAC via `fdkaac`, or Opus via `opusenc`) in sync with it, at the same relative paths.
 
 Constraints for now:
 - `~/Data/Musica` (AAC) is the only data source, and it is **read-only**.
@@ -44,7 +44,7 @@ Constraints for now:
 | Styling | One hand-written stylesheet, `static/app.css`; no framework. Geist and Geist Mono, vendored. |
 | Auth | Signed cookie (`axum-extra` `SignedCookieJar`), key derived from `SECRET_KEY` + `ADMIN_PASSWORD`. No session store. |
 | Jobs | In-memory queue, tokio workers limited by `WORKERS` (default = CPU cores − 1). |
-| Transcode | `flac -dc` piped into `fdkaac`, through `sox` for the 1 dB headroom cut and for sources above 48 kHz or 16 bits. |
+| Transcode | `flac -dc` piped into `fdkaac` or `opusenc`, through `sox` for the 1 dB headroom cut, for sources above 16 bits, and for resampling to 48 kHz (above it for AAC, at any other rate for Opus). |
 | UI | English. |
 | Repo | Local git, test data in Git LFS. Ignored: `data/`, `target/`, `.scratch/`, `testdata-albums.txt`. |
 | Dev only | Python + `mutagen` via `uv`, for test data. Caches go to `.scratch/`. |
@@ -101,7 +101,7 @@ Rejected:
      ```
 
    - The settings UI writes the manifest atomically (temp file + rename). The app finds targets by scanning `/mirrors/*/.musiclib.toml`.
-   - The settings page offers presets only: the settings the PEAQ comparison tested (VBR 5, CBR 256, CBR 320, each with `-w 20000 -G 2`). A manifest edited by hand keeps its settings until a preset is chosen.
+   - The settings page offers presets only: settings the comparisons tested (AAC VBR 5, CBR 256, CBR 320, each with `-w 20000 -G 2`; Opus VBR 160 and 192 kbps). A manifest edited by hand keeps its settings until a preset is chosen.
    - A new target gets a new folder, never an existing one. Its folder name is entered apart from its name: the name can change later, the folder cannot.
    - The mirrors folder comes from `MIRRORS_DIR` (default `/mirrors`); a manifest of an unknown version, or one that does not parse, is listed and left alone.
    - Targets sync independently. A profile change re-encodes that target.
@@ -124,7 +124,14 @@ Rejected:
      flac -dc in.flac | sox -t wav - -t wav -b 16 - rate -v 48k | fdkaac -m 5 -w 20000 -G 2 --ignorelength -o out.m4a -
      ```
 
-   - Later profiles (Opus, MP3) add one profile + one tag writer each.
+   - Opus: `opusenc --bitrate 160` or `192` (VBR, complexity 10), fed 48 kHz by `sox`, as Opus codes at no other rate. Ogg Opus is gapless by design: its header holds the encoder delay, and the last page's position the length.
+
+     ```
+     flac -dc in.flac | sox -t wav - -t wav -b 16 - gain -1 rate -v 48k | opusenc --bitrate 160 --quiet --ignorelength - out.opus
+     ```
+
+   - Opus files carry the canonical fields as Vorbis comments under their written keys, and the sync tag as `MUSICLIB_SYNC`. A target switched between formats encodes every file anew; the old files are orphans, listed for deletion.
+   - Later profiles (MP3) add one profile + one tag writer each.
 6. **Sync state.**
    - Each output carries `MUSICLIB_SYNC = v1;audio=<FLAC MD5>;tags=<tags hash>;profile=<profile hash>`.
    - The tags hash covers the tags written to the output, so a change to the field ⇄ atom mapping retags every output too. The profile hash covers encoder, args and extension. Both are the first 64 bits of a SHA-256.
@@ -252,6 +259,17 @@ Each step ends with its tests passing.
      - VBR 5 scores near transparent on rock and electronic (worst ODG −0.08) and slightly below on solo piano (−0.25), at about 210 kbps on average. CBR 256 is transparent everywhere (worst −0.03) at 258 kbps; CBR 192 trails VBR 5 on dense material.
      - `fdkaac` low-passes CBR at 17 kHz and VBR 5 at 19.3 kHz unless given `-w`. PEAQ's advanced model does not measure bandwidth, so the cut-off is set by hand.
      - `ffmpeg`'s own AAC at 256 kbps scores below FDK on rock and electronic (−0.14 mean), which the metric can tell apart there; above 192 kbps it cannot rank FDK settings on classical.
+     - Opus (libopus VBR) scored by PEAQ and by ViSQOL v3 (audio mode, 30 s from the middle of each track, both sides resampled to 48 kHz). ViSQOL's ceiling is 4.73. PEAQ is known to undervalue Opus.
+
+       | Setting | kbps | PEAQ ODG (mean / worst) | ViSQOL (mean / worst) |
+       |---|---|---|---|
+       | AAC VBR 4 | 141 | −0.44 / −0.65 | 4.47 / 3.95 |
+       | Opus 128 | 130 | −0.37 / −0.59 | 4.66 / 4.56 |
+       | Opus 160 | 162 | −0.20 / −0.34 | 4.70 / 4.59 |
+       | AAC VBR 5 | 208 | −0.07 / −0.25 | 4.68 / 4.53 |
+       | Opus 192 | 194 | −0.08 / −0.17 | 4.70 / 4.60 |
+
+     - Opus 160 and 192 became presets. Opus 192 matches VBR 5 by both metrics at 7% fewer bits; Opus 160 matches it by ViSQOL at 22% fewer, and trails it by PEAQ.
    - fdkaac profile and `MUSICLIB_SYNC`.
    - Sync plan ("X encode, Y retag, Z move, W orphans") → confirm → run, with htmx-polled progress.
      - Planned from the index, so a rescan comes first if files changed outside the app. The run reads each FLAC it encodes or retags afresh.
@@ -263,7 +281,7 @@ Each step ends with its tests passing.
 
 **Later:**
 - Cleanup: saved rules that every run applies, and cleaning values (spaces, duplicates, `2017\r2017`).
-- Opus/MP3 profiles.
+- MP3 profiles.
 - A page to add and edit encoder presets.
 - Removing a target from the targets page. Until then, deleting its `.musiclib.toml` stops syncing it, and the folder shows as unmanaged.
 - MusicBrainz lookup.
@@ -300,7 +318,7 @@ Albums, each modelled on a real one for the case it covers:
 Multi-stage Dockerfile, `linux/amd64`:
 - **Base:** Alpine 3.25, a stable release with current packages, in a small image. Alpine fixes its community repository, which holds TagLib, `fdkaac` and `sox`, for six months only, so the image moves to each new release. Its C library is musl, whose allocator is slower than glibc's; a scan of a large library has not been timed on it.
 - **Builder:** `alpine:3.25` + `build-base`, `pkgconf`, `taglib-dev`, `zlib-dev` and Alpine's `cargo`.
-- **Runtime:** `alpine:3.25` + `taglib`, `fdkaac`, `flac`, `sox`, `tzdata` and `setpriv`. Its `sox` is the original 14.4.2; the development machine has the `sox_ng` fork.
+- **Runtime:** `alpine:3.25` + `taglib`, `fdkaac`, `opus-tools`, `flac`, `sox`, `tzdata` and `setpriv`. Its `sox` is the original 14.4.2; the development machine has the `sox_ng` fork.
 - **Entrypoint:** a shell script that starts as root, hands `/data` to `PUID`/`PGID` (default 1000), as Docker creates it as root when missing, then drops to them via `setpriv` and execs the app. Neither the contents of `/data` nor the music folders change owner, as linuxserver.io images leave theirs: the NAS sets it, so the mirrors folder must exist before the first start.
 - **Time zone:** `TZ`, with `tzdata` in the image, as linuxserver.io images do; the history shows times in it. Without `TZ`, UTC.
 - **Distribution:** GitHub Actions tests each push, then builds the image and pushes it to the repository's GHCR package (`latest` for `main`, the version for a `v*` tag); the NAS pulls it. The NAS needs only `compose.yaml`, `.env` and `data/`, and never compiles.

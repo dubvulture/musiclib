@@ -35,8 +35,8 @@ use axum::response::{IntoResponse, Redirect, Response};
 use rusqlite::Connection;
 use serde::Deserialize;
 
-use crate::fields::{self, Tags};
-use crate::mirror::{self, PARTIAL_ENCODE, PARTIAL_RETAG, Profile, SyncTag};
+use crate::fields::Tags;
+use crate::mirror::{self, Format, PARTIAL_ENCODE, PARTIAL_RETAG, Profile, SyncTag};
 use crate::targets::{self, Manifest};
 use crate::{AppError, AppState, db, journal, notice, page, scan};
 
@@ -164,7 +164,11 @@ struct Found {
 /// Lists the target's mirror files, `folder.jpg` files and leftovers. Other
 /// files, NAS litter and symlinks are left alone, as are names that are not
 /// UTF-8, which the index could not hold either.
-fn walk(root: &Path, folder: &Path, extension: &str, found: &mut Found) -> anyhow::Result<()> {
+///
+/// Mirror files of every format are listed, not only the profile's: those of
+/// a format the target no longer uses are orphans, as their sync tags name
+/// other settings, so a change of format removes the old files.
+fn walk(root: &Path, folder: &Path, found: &mut Found) -> anyhow::Result<()> {
     let entries = fs::read_dir(folder).with_context(|| format!("list {}", folder.display()))?;
     for entry in entries {
         let entry = entry.with_context(|| format!("list {}", folder.display()))?;
@@ -189,12 +193,10 @@ fn walk(root: &Path, folder: &Path, extension: &str, found: &mut Found) -> anyho
             continue;
         }
         if kind.is_dir() {
-            walk(root, &path, extension, found)?;
+            walk(root, &path, found)?;
         } else if kind.is_file() && name == "folder.jpg" {
             found.covers.insert(relative);
-        } else if kind.is_file()
-            && (path.extension()).is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
-        {
+        } else if kind.is_file() && mirror::is_mirror_file(&path) {
             // An unreadable file is re-encoded where a FLAC claims it, and an
             // orphan elsewhere.
             let tag = mirror::read_sync(&path).ok().flatten();
@@ -208,7 +210,8 @@ fn walk(root: &Path, folder: &Path, extension: &str, found: &mut Found) -> anyho
 pub fn plan(db: &db::Db, library: &Path, target: &Path, profile: &Profile) -> anyhow::Result<Plan> {
     let tracks = tracks(&db::lock(db))?;
     let mut found = Found::default();
-    walk(target, target, &profile.extension, &mut found)?;
+    walk(target, target, &mut found)?;
+    let format = Format::of(profile)?;
     let profile_hash = profile.hash();
     let mut plan = Plan {
         leftovers: found.leftovers,
@@ -224,7 +227,7 @@ pub fn plan(db: &db::Db, library: &Path, target: &Path, profile: &Profile) -> an
             source: track.path.clone(),
             output: output_path(&track.path, &profile.extension),
         };
-        let wanted = SyncTag::new(&track.audio, &fields::mp4_items(&track.tags), profile);
+        let wanted = SyncTag::new(&track.audio, &format.items(&track.tags), profile);
         let Some(tag) = found.outputs.get(&job.output) else {
             missing.push((job, wanted));
             continue;
@@ -495,7 +498,7 @@ pub fn run(
     // Earlier settings no file uses any more leave the history. The manifest
     // is read again, as its settings may have been changed during the run.
     let mut found = Found::default();
-    walk(&target, &target, &profile.extension, &mut found)?;
+    walk(&target, &target, &mut found)?;
     let used: BTreeSet<String> = (found.outputs.into_values().flatten())
         .map(|tag| tag.profile)
         .collect();
@@ -943,6 +946,36 @@ mod tests {
         assert_eq!((summary.encoded, summary.pruned), (3, 1));
         let manifest = targets::read_manifest(&target).expect("manifest reads");
         assert!(manifest.history.is_empty(), "{manifest:?}");
+    }
+
+    #[test]
+    fn a_change_of_format_encodes_anew_and_leaves_the_old_files_as_orphans() {
+        let (db, library, target) = setup("format");
+        assert_eq!(sync(&db, &library, &target, &[]).encoded, 4);
+        let opus = (PRESETS.iter())
+            .find(|preset| preset.id == "opus-160")
+            .expect("an Opus preset");
+        let mut manifest = targets::read_manifest(&target).expect("manifest reads");
+        manifest.set_profile(opus.profile());
+        targets::write_manifest(&target, &manifest).expect("manifest writes");
+
+        let plan = plan_of(&db, &library, &target);
+        assert_eq!(plan.encode.len(), 4, "{plan:?}");
+        assert!(plan.encode.iter().all(|encode| encode.why == "new"));
+        assert!(plan.moves.is_empty(), "an AAC file is never moved in");
+        let orphans: Vec<&str> = plan.orphans.iter().map(String::as_str).collect();
+        assert_eq!(orphans.len(), 4, "{orphans:?}");
+        assert!(orphans.iter().all(|path| path.ends_with(".m4a")));
+
+        let summary = sync(&db, &library, &target, &orphans);
+        assert_eq!(
+            (summary.encoded, summary.deleted, summary.pruned),
+            (4, 4, 1)
+        );
+        let plan = plan_of(&db, &library, &target);
+        assert!(plan.is_done(), "{plan:?}");
+        let mirrored = target.join(format!("Artist/{FIRST}/01 - Mozu.opus"));
+        assert!(mirror::read_sync(&mirrored).expect("reads").is_some());
     }
 
     #[test]
